@@ -838,7 +838,7 @@ ApplicationWindow {
                     }
                     Text {
                         text: monitors.count > 1
-                              ? qsTr("Drag, scale, and save the setup as a profile.")
+                              ? qsTr("Drag, scale, save as a profile.")
                               : qsTr("Connect a second display to arrange it next to this one.")
                         color: win.muted
                         font.pixelSize: 14

@@ -30,7 +30,7 @@ Item {
     readonly property bool compact: width < 150 || height < 110
     readonly property string scaleText: (screenScale % 1 === 0)
                                         ? screenScale.toFixed(0) + "×"
-                                        : screenScale.toFixed(2) + "×"
+                                        : screenScale.toFixed(2).replace(/0+$/, "").replace(/\.$/, "") + "×"
     readonly property string detail: pixelW + " × " + pixelH + " · " + scaleText
                                      + (straightDegrees > 0 ? " · " + straightDegrees + "°" : "")
 
