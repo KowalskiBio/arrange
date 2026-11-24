@@ -279,6 +279,35 @@ private slots:
             qputenv("HYPRLAND_INSTANCE_SIGNATURE", savedSignature);
     }
 
+    void cleansFractionalScaleForTheMode()
+    {
+        const QString hyprctl = fakeHyprctl("ok\n", true);
+        qputenv("HYPR_LOG", directory.filePath("hypr-scale.log").toUtf8());
+        writeFile(directory.filePath("monitors.lua"), "-- keep me\n");
+
+        const QByteArray savedSignature = qgetenv("HYPRLAND_INSTANCE_SIGNATURE");
+        qunsetenv("HYPRLAND_INSTANCE_SIGNATURE");
+
+        Backend backend(options(hyprctl, false));
+        QVERIFY(backend.refresh());
+
+        // 2560x1440 cannot be divided by 1.5 into whole logical pixels; the
+        // clean neighbour Hyprland would snap to is 1.6.
+        QVariantList layout;
+        layout << QVariantMap{{"name", "DP-1"}, {"x", 0}, {"y", 0},
+                              {"mode", "2560x1440@60.00"}, {"scale", 1.5},
+                              {"transform", 0}, {"brightness", 45}};
+        QVERIFY(backend.apply(layout));
+
+        const QByteArray log = readFile(directory.filePath("hypr-scale.log"));
+        QVERIFY(log.contains("scale = 1.6"));
+        QVERIFY(!log.contains("scale = 1.5"));
+        QVERIFY(readFile(directory.filePath("monitors.lua")).contains("scale = 1.6"));
+
+        if (!savedSignature.isEmpty())
+            qputenv("HYPRLAND_INSTANCE_SIGNATURE", savedSignature);
+    }
+
     void failedEvalIsReported()
     {
         const QString hyprctl = fakeHyprctl("nope\n");

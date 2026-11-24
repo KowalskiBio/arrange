@@ -112,6 +112,33 @@ bool closeEnough(double a, double b)
     return std::abs(a - b) < 0.01;
 }
 
+int gcdInt(int a, int b)
+{
+    while (b) {
+        const int remainder = a % b;
+        a = b;
+        b = remainder;
+    }
+    return a;
+}
+
+// Hyprland only accepts scales that divide the mode into whole logical pixels,
+// in 1/120 steps. Round up to the next clean value, exactly like Omarchy's
+// monitor panel and scaling script, so 1.5x on a 1440p screen is sent as 1.6x
+// instead of being snapped by the compositor after the fact.
+double cleanScale(double requested, int width, int height)
+{
+    if (requested <= 0 || width <= 0 || height <= 0)
+        return requested;
+    const int divisor = gcdInt(qRound(width * 120.0), qRound(height * 120.0));
+    int units = qRound(requested * 120.0);
+    if (units > divisor)
+        units = divisor;
+    while (divisor % units != 0)
+        ++units;
+    return qRound((units / 120.0) * 100.0) / 100.0;
+}
+
 } // namespace
 
 Backend::Backend(const Options &options, QObject *parent)
@@ -156,6 +183,7 @@ Backend::Backend(const Options &options, QObject *parent)
 
     loadProfiles();
     readWarmth();
+    watchWarmth();
     watchHyprland();
 }
 
@@ -376,7 +404,19 @@ QVariantList Backend::normaliseLayout(const QVariantList &layout) const
 
         double scale = input.contains("scale") ? input.value("scale").toDouble()
                                                : live.value("scale", 1.0).toDouble();
-        display.insert("scale", qBound(0.5, scale, 4.0));
+        scale = qBound(0.5, scale, 4.0);
+
+        int modeWidth = live.value("pixelW").toInt();
+        int modeHeight = live.value("pixelH").toInt();
+        static const QRegularExpression modeSize(QStringLiteral(R"(^\s*(\d+)x(\d+)@)"));
+        const auto sizeMatch = modeSize.match(mode);
+        if (sizeMatch.hasMatch()) {
+            modeWidth = sizeMatch.captured(1).toInt();
+            modeHeight = sizeMatch.captured(2).toInt();
+        }
+        if (modeWidth > 0 && modeHeight > 0)
+            scale = cleanScale(scale, modeWidth, modeHeight);
+        display.insert("scale", scale);
         display.insert("transform", qBound(0, input.value("transform", live.value("transform", 0)).toInt(), 7));
 
         int brightness = input.value("brightness", -1).toInt();
@@ -1023,6 +1063,34 @@ void Backend::readWarmth()
         m_temperature = kelvin;
         emit temperatureChanged();
     }
+}
+
+void Backend::watchWarmth()
+{
+    // The bar widget changes the same state file. Follow it so a profile saved
+    // from this window records the warmth that is actually on screen.
+    auto arm = [this] {
+        const QString path = m_profilesDirectory + "/warmth";
+        const auto files = m_warmthWatcher.files();
+        if (files.contains(path))
+            m_warmthWatcher.removePath(path);
+        if (QFileInfo::exists(path))
+            m_warmthWatcher.addPath(path);
+        const auto directories = m_warmthWatcher.directories();
+        if (!directories.contains(m_profilesDirectory)
+            && QFileInfo::exists(m_profilesDirectory))
+            m_warmthWatcher.addPath(m_profilesDirectory);
+    };
+
+    connect(&m_warmthWatcher, &QFileSystemWatcher::fileChanged, this, [this, arm] {
+        arm();
+        readWarmth();
+    });
+    connect(&m_warmthWatcher, &QFileSystemWatcher::directoryChanged, this, [this, arm] {
+        arm();
+        readWarmth();
+    });
+    arm();
 }
 
 void Backend::writeWarmth(int kelvin)

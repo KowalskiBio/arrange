@@ -1,5 +1,5 @@
 pkgname=arrange
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
 pkgdesc='Place Hyprland displays edge to edge and switch between named profiles'
 arch=('x86_64' 'aarch64')

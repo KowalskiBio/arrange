@@ -15,6 +15,11 @@ file while leaving a gap the pointer can never cross. Arrange works in the same
 coordinates Hyprland does, draws the displays to scale, snaps their edges
 together, and says so when two screens do not touch.
 
+Scales follow the same rule: Hyprland only accepts scales that divide the mode
+into whole logical pixels, in 1/120 steps. The picker lists the effective
+values, so a 2560×1440 display offers 1.6× rather than a 1.5× that the
+compositor would silently turn into 1.6×; a 4K display can do 1.5×.
+
 ## Profiles
 
 A profile stores, for every display:
@@ -42,6 +47,34 @@ with the × that appears when hovering its chip.
 
 Profiles with a display that is not connected still apply to the displays that
 are there, and the status line names the missing one.
+
+## Top-bar widget
+
+![Screens bar widget](bar-widget.png)
+
+A sun icon sits in the top bar next to the display icon. Click it for a panel
+with a brightness slider for every monitor and one warmth slider for all of
+them. Right-click the sun to re-read the displays.
+
+Install it with:
+
+```sh
+./bin/install-bar
+```
+
+`bin/install-local` runs this too. The widget is a small local Omarchy shell
+plugin (`kowalski.arrange`) in `~/.config/omarchy/plugins`; it does not need the
+Arrange window to be running. If the shell does not show the sun immediately,
+place it once the plugin is discovered and restart the shell:
+
+```sh
+omarchy bar put kowalski.arrange --before omarchy.monitor
+omarchy-restart-shell
+```
+
+It reads brightness through Omarchy's `omarchy-brightness-display` (DDC/CI) and
+sets warmth through `hyprsunset`, and it shares `~/.config/arrange/warmth` with
+the app so a profile saved in the window records what the bar applied.
 
 ## Brightness and warmth
 
@@ -90,7 +123,8 @@ Or build the Arch package and install it system-wide:
 ./bin/install        # makepkg -fsi, needs your sudo password
 ```
 
-After either, Arrange is in the app launcher (`Super + Space`).
+After either, Arrange is in the app launcher (`Super + Space`), and the Screens
+sun is in the top bar.
 
 Arrange is a settings window. If Hyprland tiles it into a column narrower than
 860 px, it floats itself once at 1080×720, centred, so the canvas and the
@@ -169,6 +203,8 @@ a run.
   way. Brightness is per display.
 - Mirrored and disabled outputs are not arranged. Hotplugged displays show up
   while the window is open.
+- The top-bar widget is a user-level Omarchy shell plugin, so `bin/install` (the
+  system package) leaves it to `bin/install-bar`.
 - English is the only shipped catalog; every string is `qsTr()`, so adding
   `src/i18n/<code>.json` translates the app and follows Omarchy's language
   setting live.

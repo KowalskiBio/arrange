@@ -18,4 +18,6 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -q -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
 fi
 
+"$ROOT/bin/install-bar"
+
 echo "Installed $HOME/.local/bin/arrange"

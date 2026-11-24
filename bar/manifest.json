@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "kowalski.arrange",
+  "name": "Screens",
+  "version": "1.0.0",
+  "author": "kowalski",
+  "description": "Brightness and warmth for every display",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Screens.qml"
+  },
+  "barWidget": {
+    "displayName": "Screens",
+    "description": "Brightness and warmth for every display",
+    "category": "System",
+    "allowMultiple": false
+  }
+}

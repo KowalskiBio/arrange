@@ -373,6 +373,9 @@ ApplicationWindow {
         monitors.setProperty(index, "pixelW", option.width)
         monitors.setProperty(index, "pixelH", option.height)
         monitors.setProperty(index, "refresh", option.refresh)
+        var display = monitors.get(index)
+        monitors.setProperty(index, "screenScale",
+                             cleanScale(display.screenScale, option.width, option.height))
         restageSize(index)
         recalcView()
         refreshDirty()
@@ -384,7 +387,9 @@ ApplicationWindow {
         var index = findIndex(selectedName)
         if (index < 0)
             return
-        monitors.setProperty(index, "screenScale", option.value)
+        var display = monitors.get(index)
+        monitors.setProperty(index, "screenScale",
+                             cleanScale(option.value, display.pixelW, display.pixelH))
         restageSize(index)
         recalcView()
         refreshDirty()
@@ -403,9 +408,42 @@ ApplicationWindow {
     }
 
     function numberText(value) {
-        return Math.abs(value - Math.round(value)) < 0.005
-               ? Math.round(value).toString()
-               : value.toFixed(2)
+        var rounded = Math.round(value)
+        if (Math.abs(value - rounded) < 0.005)
+            return rounded.toString()
+        return value.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")
+    }
+
+    function gcd(a, b) {
+        a = Math.round(a)
+        b = Math.round(b)
+        while (b) {
+            var remainder = a % b
+            a = b
+            b = remainder
+        }
+        return a
+    }
+
+    // Hyprland only takes scales that divide the mode into whole logical
+    // pixels, in 1/120 steps. Round up to the next clean value the way
+    // Omarchy's monitor panel does, so 1.5× on a 1440p screen becomes 1.6×
+    // in the picker instead of silently changing after Apply.
+    function cleanScale(scale, width, height) {
+        var requested = Number(scale)
+        var modeWidth = Number(width)
+        var modeHeight = Number(height)
+        if (!isFinite(requested) || !isFinite(modeWidth) || !isFinite(modeHeight)
+            || requested <= 0 || modeWidth <= 0 || modeHeight <= 0)
+            return requested
+
+        var divisor = gcd(modeWidth * 120, modeHeight * 120)
+        var units = Math.round(requested * 120)
+        if (units > divisor)
+            units = divisor
+        while (divisor % units !== 0)
+            units++
+        return Math.round((units / 120) * 100) / 100
     }
 
     function scaleText(value) {
@@ -440,19 +478,27 @@ ApplicationWindow {
         return []
     }
 
-    function scaleOptions(current) {
-        var values = [1, 1.25, 1.5, 1.6, 1.75, 2, 2.25, 2.5, 3]
-        var found = false
-        for (var i = 0; i < values.length; ++i)
-            if (Math.abs(values[i] - current) < 0.001)
-                found = true
-        if (!found && current > 0)
-            values.push(current)
-        values.sort(function (a, b) { return a - b })
-
+    function scaleOptions(display) {
         var result = []
-        for (var j = 0; j < values.length; ++j)
-            result.push({ text: scaleText(values[j]), value: values[j] })
+        if (!display)
+            return result
+
+        var presets = [1, 1.25, 1.5, 1.6, 2, 3, 4]
+        var seen = {}
+
+        function add(value) {
+            var effective = cleanScale(value, display.pixelW, display.pixelH)
+            var key = String(effective)
+            if (seen[key])
+                return
+            seen[key] = true
+            result.push({ text: scaleText(effective), value: effective })
+        }
+
+        for (var i = 0; i < presets.length; ++i)
+            add(presets[i])
+        add(display.screenScale)
+        result.sort(function (a, b) { return a.value - b.value })
         return result
     }
 
@@ -792,16 +838,66 @@ ApplicationWindow {
                     }
                     Text {
                         text: monitors.count > 1
-                              ? qsTr("Drag displays edge to edge, set scaling, then save it as a profile.")
+                              ? qsTr("Drag, scale, and save the setup as a profile.")
                               : qsTr("Connect a second display to arrange it next to this one.")
                         color: win.muted
                         font.pixelSize: 14
-                        Layout.maximumWidth: win.width - 400
+                        Layout.maximumWidth: Math.max(120, win.width - 720)
                         elide: Text.ElideRight
                     }
                 }
 
                 Item { Layout.fillWidth: true }
+
+                // Profiles, save, and the two layout actions share the header
+                // row so the whole upper part of the window is one line.
+                RowLayout {
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: 8
+
+                    Text {
+                        text: qsTr("PROFILES")
+                        color: win.faint
+                        font.pixelSize: 10
+                        font.letterSpacing: 1.3
+                        font.weight: Font.DemiBold
+                        Layout.rightMargin: 2
+                    }
+
+                    Repeater {
+                        model: backend.profiles
+
+                        delegate: ProfileChip {
+                            profileName: modelData.name
+                            summary: win.profileSummary(modelData)
+                            active: backend.activeProfile === modelData.name
+                            onActivated: win.requestProfile(modelData.name)
+                            onRemoveRequested: win.requestDelete(modelData.name)
+                        }
+                    }
+
+                    Text {
+                        visible: backend.profiles.length === 0
+                        text: qsTr("No profiles yet")
+                        color: win.faint
+                        font.pixelSize: 12
+                    }
+
+                    ActionButton {
+                        compact: true
+                        label: qsTr("Save profile")
+                        enabled: monitors.count > 0
+                        onClicked: win.openSaveDialog()
+                    }
+                }
+
+                Rectangle {
+                    Layout.preferredWidth: 1
+                    Layout.preferredHeight: 22
+                    Layout.leftMargin: 2
+                    Layout.rightMargin: 2
+                    color: win.hairline
+                }
 
                 ActionButton {
                     label: qsTr("Revert")
@@ -813,50 +909,6 @@ ApplicationWindow {
                     primary: true
                     enabled: win.dirty
                     onClicked: win.applyLayout()
-                }
-            }
-
-            // ---- Profiles ------------------------------------------------
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-
-                Text {
-                    text: qsTr("PROFILES")
-                    color: win.faint
-                    font.pixelSize: 10
-                    font.letterSpacing: 1.3
-                    font.weight: Font.DemiBold
-                    Layout.rightMargin: 2
-                }
-
-                Repeater {
-                    model: backend.profiles
-
-                    delegate: ProfileChip {
-                        profileName: modelData.name
-                        summary: win.profileSummary(modelData)
-                        active: backend.activeProfile === modelData.name
-                        onActivated: win.requestProfile(modelData.name)
-                        onRemoveRequested: win.requestDelete(modelData.name)
-                    }
-                }
-
-                Text {
-                    visible: backend.profiles.length === 0
-                    text: qsTr("No profiles yet — set up the screens and save one.")
-                    color: win.faint
-                    font.pixelSize: 12
-                }
-
-                Item { Layout.fillWidth: true }
-
-                ActionButton {
-                    compact: true
-                    label: qsTr("Save profile")
-                    enabled: monitors.count > 0
-                    onClicked: win.openSaveDialog()
                 }
             }
 
@@ -1115,11 +1167,10 @@ ApplicationWindow {
                                     Picker {
                                         Layout.fillWidth: true
                                         options: win.selectedDisplay
-                                                 ? win.scaleOptions(win.selectedDisplay.screenScale) : []
+                                                 ? win.scaleOptions(win.selectedDisplay) : []
                                         currentIndex: win.selectedDisplay
                                                       ? win.indexOfValue(
-                                                            win.scaleOptions(
-                                                                win.selectedDisplay.screenScale),
+                                                            win.scaleOptions(win.selectedDisplay),
                                                             win.selectedDisplay.screenScale)
                                                       : -1
                                         onPicked: function(option) { win.setScaleForSelected(option) }

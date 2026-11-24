@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QFileSystemWatcher>
 #include <QMap>
 #include <QObject>
 #include <QProcess>
@@ -116,6 +117,7 @@ private:
     QVariantMap profileByName(const QString &name) const;
 
     void readWarmth();
+    void watchWarmth();
     void writeWarmth(int kelvin);
     void applyTemperature();
     void pollForSunset();
@@ -148,4 +150,5 @@ private:
 
     QLocalSocket *m_socket = nullptr;
     QTimer m_refreshDebounce;
+    QFileSystemWatcher m_warmthWatcher;
 };

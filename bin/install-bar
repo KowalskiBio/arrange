@@ -1,0 +1,30 @@
+#!/bin/sh
+# Install the Screens bar widget into the user's Omarchy shell and put it in
+# the top bar, just before the existing Display widget.
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+DEST="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/kowalski.arrange"
+
+install -d "$DEST"
+install -m644 "$ROOT/bar/manifest.json" "$DEST/manifest.json"
+install -m644 "$ROOT/bar/Screens.qml" "$DEST/Screens.qml"
+install -m755 "$ROOT/bar/screens.sh" "$DEST/screens.sh"
+
+SHELL_JSON="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/shell.json"
+if command -v omarchy >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+  # The shell discovers a new plugin a moment after the files land. Retry the
+  # placement until the bar actually lists it; putting an already placed widget
+  # leaves it where it is.
+  if ! jq -e '.bar.layout | .. | objects | select(.id == "kowalski.arrange")' \
+      "$SHELL_JSON" >/dev/null 2>&1; then
+    for _ in 1 2 3 4 5 6; do
+      omarchy bar put kowalski.arrange --before omarchy.monitor >/dev/null 2>&1 || true
+      jq -e '.bar.layout | .. | objects | select(.id == "kowalski.arrange")' \
+        "$SHELL_JSON" >/dev/null 2>&1 && break
+      sleep 1
+    done
+  fi
+fi
+
+echo "Installed the Screens bar widget in $DEST"
