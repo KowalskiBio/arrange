@@ -687,13 +687,13 @@ ApplicationWindow {
         interval: 750
         running: true
         repeat: false
-        onTriggered: backend.floatNarrowWindow()
+        onTriggered: backend.prepareWindow()
     }
     Timer {
         interval: 1600
         running: true
         repeat: false
-        onTriggered: backend.floatNarrowWindow()
+        onTriggered: backend.prepareWindow()
     }
 
     Shortcut { sequence: "?"; context: Qt.ApplicationShortcut; enabled: !win.dialogVisible

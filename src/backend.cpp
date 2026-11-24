@@ -1054,7 +1054,7 @@ void Backend::setTemperature(int kelvin)
     m_sunsetDebounce.start();
 }
 
-bool Backend::floatNarrowWindow()
+bool Backend::prepareWindow()
 {
     if (m_options.dryRun || m_options.hyprctl.isEmpty())
         return false;
@@ -1082,23 +1082,36 @@ bool Backend::floatNarrowWindow()
         break;
     }
 
-    // A tiled column narrower than this cannot hold the canvas and inspector.
-    if (!found || floating || width >= 860)
+    if (!found)
         return false;
+
+    // Omarchy fades every window a little; a busy page behind this one makes
+    // the labels hard to read, so keep Arrange itself opaque for this run.
+    bool opaque = false;
+    runHyprctl({"dispatch",
+                "hl.dsp.window.set_prop({ window = \"class:arrange\", prop = \"opacity\", "
+                "value = \"1\" })"},
+               &opaque);
+
+    // A tiled column narrower than this cannot hold the canvas and inspector.
+    if (floating || width >= 860)
+        return true;
 
     bool toggled = false;
     runHyprctl({"dispatch", "hl.dsp.window.float({ window = \"class:arrange\" })"}, &toggled);
     if (!toggled)
-        return false;
+        return true;
 
     // A floating window can be sized through the compositor; Wayland ignores a
     // client's own resize request here, so ask Hyprland for the room the
-    // interface was designed for.
+    // interface was designed for, then put it in the middle of the screen.
     bool resized = false;
     runHyprctl({"dispatch",
                 "hl.dsp.window.resize({ x = 1080, y = 720, relative = false, "
                 "window = \"class:arrange\" })"},
                &resized);
+    bool centered = false;
+    runHyprctl({"dispatch", "hl.dsp.window.center({ window = \"class:arrange\" })"}, &centered);
     return true;
 }
 

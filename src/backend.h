@@ -67,9 +67,9 @@ public:
     Q_INVOKABLE void setBrightness(const QString &name, int percent);
     Q_INVOKABLE void setTemperature(int kelvin);
 
-    // When Hyprland has tiled the window into a column too narrow for the
-    // inspector, ask it to float instead. Returns true only if it floated.
-    Q_INVOKABLE bool floatNarrowWindow();
+    // Make this window readable and roomy: opaque despite the session's global
+    // window opacity, and floating at a useful size if tiled too narrowly.
+    Q_INVOKABLE bool prepareWindow();
 
     // The managed block the app appends to monitors.lua (or monitors.conf).
     static QString renderBlock(const QVariantList &displays, bool lua);
