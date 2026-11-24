@@ -30,7 +30,7 @@ int main(int argc, char *argv[])
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("arrange");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion("0.2.0");
 
     // Matches the window to arrange.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon.
@@ -39,9 +39,14 @@ int main(int argc, char *argv[])
 
     const QString fixture = qEnvironmentVariable("ARRANGE_MONITORS");
     const bool dryRun = qEnvironmentVariableIsSet("ARRANGE_DRY_RUN");
-    Backend backend(QStandardPaths::findExecutable("hyprctl"),
-                    QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/hypr",
-                    fixture, dryRun);
+    Backend::Options options;
+    options.hyprctl = QStandardPaths::findExecutable("hyprctl");
+    options.ddcutil = QStandardPaths::findExecutable("ddcutil");
+    options.configDirectory = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/hypr";
+    options.profilesDirectory = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/arrange";
+    options.fixture = fixture;
+    options.dryRun = dryRun;
+    Backend backend(options);
     backend.refresh();
 
     if (print) {

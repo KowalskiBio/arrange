@@ -8,9 +8,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalSocket>
-#include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
 #include <QStandardPaths>
 #include <algorithm>
 #include <cmath>
@@ -49,25 +49,122 @@ QString modeFor(const QJsonArray &modes, int width, int height, double refreshRa
     return QStringLiteral("%1x%2@%3").arg(width).arg(height).arg(rate);
 }
 
+QString rateText(double rate)
+{
+    QString text = QString::number(rate, 'f', 2);
+    while (text.contains('.') && text.endsWith('0'))
+        text.chop(1);
+    if (text.endsWith('.'))
+        text.chop(1);
+    return text;
+}
+
+QVariantList modeList(const QJsonArray &modes, int currentWidth, int currentHeight,
+                      double currentRate, const QString &currentMode)
+{
+    static const QRegularExpression pattern(QStringLiteral(R"(^(\d+)x(\d+)@([\d.]+)Hz$)"));
+    QVariantList result;
+    QSet<QString> seen;
+
+    auto add = [&](int width, int height, double refresh, const QString &mode) {
+        const QString key = QStringLiteral("%1x%2@%3").arg(width).arg(height).arg(rateText(refresh));
+        if (seen.contains(key))
+            return;
+        seen.insert(key);
+        QVariantMap entry;
+        entry.insert("mode", mode);
+        entry.insert("width", width);
+        entry.insert("height", height);
+        entry.insert("refresh", refresh);
+        result.append(entry);
+    };
+
+    for (const QJsonValue &value : modes) {
+        const QString mode = value.toString();
+        const auto match = pattern.match(mode);
+        if (!match.hasMatch())
+            continue;
+        add(match.captured(1).toInt(), match.captured(2).toInt(),
+            match.captured(3).toDouble(), mode.chopped(2));
+    }
+    if (!seen.contains(QStringLiteral("%1x%2@%3")
+                           .arg(currentWidth).arg(currentHeight).arg(rateText(currentRate))))
+        add(currentWidth, currentHeight, currentRate,
+            currentMode.isEmpty() ? modeFor({}, currentWidth, currentHeight, currentRate) : currentMode);
+
+    std::sort(result.begin(), result.end(), [](const QVariant &left, const QVariant &right) {
+        const QVariantMap a = left.toMap(), b = right.toMap();
+        const int areaA = a.value("width").toInt() * a.value("height").toInt();
+        const int areaB = b.value("width").toInt() * b.value("height").toInt();
+        if (areaA != areaB)
+            return areaA > areaB;
+        const double rateA = a.value("refresh").toDouble();
+        const double rateB = b.value("refresh").toDouble();
+        if (!qFuzzyCompare(rateA, rateB))
+            return rateA > rateB;
+        return a.value("width").toInt() > b.value("width").toInt();
+    });
+    return result;
+}
+
+bool closeEnough(double a, double b)
+{
+    return std::abs(a - b) < 0.01;
+}
+
 } // namespace
 
-Backend::Backend(const QString &hyprctl, const QString &configDirectory, const QString &fixture,
-                 bool dryRun, QObject *parent)
-    : QObject(parent),
-      m_hyprctl(hyprctl.isEmpty() ? QStandardPaths::findExecutable("hyprctl") : hyprctl),
-      m_configDirectory(configDirectory.isEmpty()
-                            ? QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/hypr"
-                            : configDirectory),
-      m_fixture(fixture),
-      m_dryRun(dryRun)
+Backend::Backend(const Options &options, QObject *parent)
+    : QObject(parent), m_options(options)
 {
+    if (m_options.hyprctl.isEmpty())
+        m_options.hyprctl = QStandardPaths::findExecutable("hyprctl");
+    if (m_options.ddcutil.isEmpty())
+        m_options.ddcutil = QStandardPaths::findExecutable("ddcutil");
+    m_configDirectory = m_options.configDirectory.isEmpty()
+                            ? QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/hypr"
+                            : m_options.configDirectory;
+    m_profilesDirectory = m_options.profilesDirectory.isEmpty()
+                              ? QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/arrange"
+                              : m_options.profilesDirectory;
+    if (!m_profilesDirectory.isEmpty())
+        QDir().mkpath(m_profilesDirectory);
+
     m_refreshDebounce.setSingleShot(true);
     m_refreshDebounce.setInterval(250);
     connect(&m_refreshDebounce, &QTimer::timeout, this, &Backend::refresh);
+
+    m_sunsetDebounce.setSingleShot(true);
+    m_sunsetDebounce.setInterval(140);
+    connect(&m_sunsetDebounce, &QTimer::timeout, this, &Backend::applyTemperature);
+
+    m_sunsetPoll.setInterval(250);
+    connect(&m_sunsetPoll, &QTimer::timeout, this, &Backend::pollForSunset);
+
+    connect(&m_ddcProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this] { finishBrightnessWrite(); });
+    connect(&m_ddcProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart || m_ddcCurrentName.isEmpty())
+            return;
+        m_status = tr("Could not set the brightness of %1.").arg(m_ddcCurrentName);
+        m_warning = true;
+        m_ddcCurrentName.clear();
+        m_ddcCurrentPercent = -1;
+        emit statusChanged();
+        processBrightnessQueue();
+    });
+
+    loadProfiles();
+    readWarmth();
     watchHyprland();
 }
 
 QString Backend::configPath() const
+{
+    return configFile();
+}
+
+QString Backend::configFile() const
 {
     const QString lua = m_configDirectory + "/monitors.lua";
     if (QFileInfo::exists(lua))
@@ -78,19 +175,18 @@ QString Backend::configPath() const
     return {};
 }
 
-QByteArray Backend::run(const QStringList &arguments, bool *ok) const
+QByteArray Backend::runTool(const QString &program, const QStringList &arguments, bool *ok,
+                            int timeout) const
 {
     *ok = false;
-    if (m_hyprctl.isEmpty()) {
+    if (program.isEmpty())
         return {};
-    }
 
     QProcess process;
-    process.start(m_hyprctl, arguments);
-    if (!process.waitForStarted(3000)) {
+    process.start(program, arguments);
+    if (!process.waitForStarted(3000))
         return {};
-    }
-    if (!process.waitForFinished(5000)) {
+    if (!process.waitForFinished(timeout)) {
         process.kill();
         process.waitForFinished(1000);
         return {};
@@ -105,26 +201,31 @@ QByteArray Backend::run(const QStringList &arguments, bool *ok) const
     return output;
 }
 
+QByteArray Backend::runHyprctl(const QStringList &arguments, bool *ok) const
+{
+    return runTool(m_options.hyprctl, arguments, ok);
+}
+
 bool Backend::refresh()
 {
-    if (m_fixture.isEmpty() && m_hyprctl.isEmpty()) {
+    if (m_options.fixture.isEmpty() && m_options.hyprctl.isEmpty()) {
         m_error = tr("hyprctl is not installed, so there are no displays to arrange.");
         emit changed();
         return false;
     }
 
     QByteArray json;
-    if (!m_fixture.isEmpty()) {
-        QFile file(m_fixture);
+    if (!m_options.fixture.isEmpty()) {
+        QFile file(m_options.fixture);
         if (!file.open(QIODevice::ReadOnly)) {
-            m_error = tr("Could not read the monitor fixture %1.").arg(m_fixture);
+            m_error = tr("Could not read the monitor fixture %1.").arg(m_options.fixture);
             emit changed();
             return false;
         }
         json = file.readAll();
     } else {
         bool ok = false;
-        json = run({"monitors", "all", "-j"}, &ok);
+        json = runHyprctl({"monitors", "all", "-j"}, &ok);
         if (!ok) {
             m_error = tr("Hyprland did not answer. Is this session running Hyprland?");
             emit changed();
@@ -170,9 +271,11 @@ bool Backend::parse(const QByteArray &json)
         const double screenScale = qMax(0.1, object.value("scale").toDouble(1.0));
         const int transform = object.value("transform").toInt();
         const bool rotated = transform % 2 == 1;
-        const double pixelW = rotated ? pixelHeight : pixelWidth;
-        const double pixelH = rotated ? pixelWidth : pixelHeight;
+        const double rawWidth = rotated ? pixelHeight : pixelWidth;
+        const double rawHeight = rotated ? pixelWidth : pixelHeight;
         const double refreshRate = object.value("refreshRate").toDouble();
+        const QString mode = modeFor(object.value("availableModes").toArray(),
+                                     pixelWidth, pixelHeight, refreshRate);
 
         QVariantMap display;
         display.insert("name", name);
@@ -181,16 +284,24 @@ bool Backend::parse(const QByteArray &json)
         display.insert("modelName", object.value("model").toString());
         display.insert("logicalX", object.value("x").toInt());
         display.insert("logicalY", object.value("y").toInt());
-        display.insert("logicalW", qRound(pixelW / screenScale));
-        display.insert("logicalH", qRound(pixelH / screenScale));
+        display.insert("logicalW", qRound(rawWidth / screenScale));
+        display.insert("logicalH", qRound(rawHeight / screenScale));
         display.insert("pixelW", pixelWidth);
         display.insert("pixelH", pixelHeight);
         display.insert("scale", screenScale);
         display.insert("transform", transform);
         display.insert("refresh", refreshRate);
         display.insert("focused", object.value("focused").toBool());
-        display.insert("mode", modeFor(object.value("availableModes").toArray(), pixelWidth,
-                                       pixelHeight, refreshRate));
+        display.insert("mode", mode);
+        display.insert("modes", modeList(object.value("availableModes").toArray(),
+                                         pixelWidth, pixelHeight, refreshRate, mode));
+        const auto cached = m_ddc.constFind(name);
+        const int fixtureBrightness = object.value("brightness").toInt(-1);
+        display.insert("brightness", fixtureBrightness >= 0
+                                         ? fixtureBrightness
+                                         : cached != m_ddc.constEnd() && cached->percent >= 0
+                                               ? cached->percent
+                                               : -1);
         displays.append(display);
     }
 
@@ -203,25 +314,78 @@ bool Backend::parse(const QByteArray &json)
         return a.value("name").toString() < b.value("name").toString();
     });
 
-    // Nothing came back from a session that should have at least one output.
-    if (displays.isEmpty()) {
-        m_displays = displays;
-        emit displaysChanged();
-        return true;
+    m_displays = displays;
+
+    if (!m_options.dryRun && !m_options.ddcutil.isEmpty()) {
+        bool probe = false;
+        for (const QVariant &entry : std::as_const(m_displays)) {
+            const QString name = entry.toMap().value("name").toString();
+            if (!m_ddc.contains(name) || !m_ddc.value(name).tried)
+                probe = true;
+        }
+        if (probe) {
+            probeBrightness();
+            for (int i = 0; i < m_displays.size(); ++i) {
+                QVariantMap display = m_displays.at(i).toMap();
+                const auto cached = m_ddc.constFind(display.value("name").toString());
+                display.insert("brightness",
+                               cached != m_ddc.constEnd() && cached->percent >= 0
+                                   ? cached->percent
+                                   : -1);
+                m_displays[i] = display;
+            }
+        }
     }
 
-    m_displays = displays;
+    detectActiveProfile();
     emit displaysChanged();
     return true;
 }
 
-QString Backend::luaString(const QString &value) const
+QVariantMap Backend::displayByName(const QString &name) const
 {
-    QString escaped = value;
-    escaped.replace('\\', QStringLiteral("\\\\"));
-    escaped.replace('"', QStringLiteral("\\\""));
-    escaped.replace('\n', QStringLiteral("\\n"));
-    return escaped;
+    for (const QVariant &entry : m_displays) {
+        const QVariantMap display = entry.toMap();
+        if (display.value("name").toString() == name)
+            return display;
+    }
+    return {};
+}
+
+QVariantList Backend::normaliseLayout(const QVariantList &layout) const
+{
+    QVariantList result;
+    for (const QVariant &entry : layout) {
+        const QVariantMap input = entry.toMap();
+        const QString name = input.value("name").toString();
+        if (name.isEmpty())
+            continue;
+
+        const QVariantMap live = displayByName(name);
+        QVariantMap display;
+        display.insert("name", name);
+        display.insert("x", qRound(input.value("x", live.value("logicalX")).toDouble()));
+        display.insert("y", qRound(input.value("y", live.value("logicalY")).toDouble()));
+
+        QString mode = input.value("mode").toString();
+        if (mode.isEmpty())
+            mode = live.value("mode").toString();
+        if (mode.isEmpty())
+            mode = QStringLiteral("preferred");
+        display.insert("mode", mode);
+
+        double scale = input.contains("scale") ? input.value("scale").toDouble()
+                                               : live.value("scale", 1.0).toDouble();
+        display.insert("scale", qBound(0.5, scale, 4.0));
+        display.insert("transform", qBound(0, input.value("transform", live.value("transform", 0)).toInt(), 7));
+
+        int brightness = input.value("brightness", -1).toInt();
+        if (brightness < 0 && live.value("brightness", -1).toInt() >= 0)
+            brightness = live.value("brightness").toInt();
+        display.insert("brightness", qBound(-1, brightness, 100));
+        result.append(display);
+    }
+    return result;
 }
 
 QString Backend::renderBlock(const QVariantList &displays, bool lua)
@@ -237,8 +401,8 @@ QString Backend::renderBlock(const QVariantList &displays, bool lua)
             continue;
 
         const QString mode = display.value("mode").toString();
-        const int x = qRound(display.value("logicalX").toDouble());
-        const int y = qRound(display.value("logicalY").toDouble());
+        const int x = qRound(display.value("x", display.value("logicalX")).toDouble());
+        const int y = qRound(display.value("y", display.value("logicalY")).toDouble());
         const QString scale = QString::number(display.value("scale", 1.0).toDouble(), 'g', 6);
         const int transform = display.value("transform").toInt();
         QString escaped = name;
@@ -280,10 +444,23 @@ QString Backend::withoutBlock(const QString &content)
 
 bool Backend::apply(const QVariantList &layout)
 {
-    if (layout.isEmpty()) {
-        m_status = tr("Nothing to apply.");
-        m_warning = false;
-        emit statusChanged();
+    m_status.clear();
+    m_warning = false;
+    m_error.clear();
+    emit statusChanged();
+    emit changed();
+
+    const bool ok = applyLayout(layout);
+    emit statusChanged();
+    return ok;
+}
+
+bool Backend::applyProfile(const QString &name)
+{
+    const QVariantMap profile = profileByName(name);
+    if (profile.isEmpty()) {
+        m_error = tr("There is no profile called %1.").arg(name);
+        emit changed();
         return false;
     }
 
@@ -293,100 +470,122 @@ bool Backend::apply(const QVariantList &layout)
     emit statusChanged();
     emit changed();
 
-    if (!m_dryRun) {
-        // One eval per display, in the order the user arranged them. A rejected
-        // rule leaves the display where it was, so report it and stop instead of
-        // saving a layout the compositor does not run.
-        for (const QVariant &entry : layout) {
-            const QVariantMap move = entry.toMap();
-            const QString name = move.value("name").toString();
-            QVariantMap found;
-            for (const QVariant &candidate : m_displays) {
-                const QVariantMap display = candidate.toMap();
-                if (display.value("name").toString() == name) {
-                    found = display;
-                    break;
-                }
-            }
-            if (found.isEmpty())
-                continue;
+    const QVariantList layout = profile.value("displays").toList();
+    if (!applyLayout(layout)) {
+        emit statusChanged();
+        return false;
+    }
 
-            const QString expression = QStringLiteral(
-                                           "hl.monitor({ output = \"%1\", mode = \"%2\", position = \"%3x%4\", scale = %5, transform = %6 })")
-                                           .arg(luaString(name), found.value("mode").toString())
-                                           .arg(qRound(move.value("x").toDouble()))
-                                           .arg(qRound(move.value("y").toDouble()))
-                                           .arg(QString::number(found.value("scale").toDouble(), 'g', 6))
-                                           .arg(found.value("transform").toInt());
+    for (const QVariant &entry : layout) {
+        const QVariantMap display = entry.toMap();
+        const int brightness = display.value("brightness", -1).toInt();
+        if (brightness >= 0)
+            setBrightness(display.value("name").toString(), brightness);
+    }
+    setTemperature(profile.value("temperature", 6500).toInt());
 
-            bool ok = false;
-            const QByteArray output = run({"eval", expression}, &ok);
-            if (!ok || output.trimmed() != QByteArrayLiteral("ok")) {
-                const QString failure = tr("Hyprland rejected the layout for %1: %2")
-                                            .arg(name, QString::fromUtf8(output).trimmed());
-                // Re-read what Hyprland actually has, then report: refresh()
-                // clears stale errors, including one set just before it.
-                refresh();
-                m_error = failure;
-                emit changed();
-                return false;
-            }
-        }
-    } else {
-        // Demo/test mode: move the rectangles without touching the desktop.
-        for (const QVariant &entry : layout) {
+    QStringList missing;
+    for (const QVariant &entry : layout) {
+        const QString displayName = entry.toMap().value("name").toString();
+        if (displayByName(displayName).isEmpty())
+            missing.append(displayName);
+    }
+
+    QString message = tr("Applied %1.").arg(name);
+    const QString path = configFile();
+    if (!path.isEmpty() && !m_warning)
+        message += QLatin1Char(' ') + tr("Saved to %1.").arg(QFileInfo(path).fileName());
+    else if (!m_status.isEmpty())
+        message += QLatin1Char(' ') + m_status;
+    if (!missing.isEmpty()) {
+        message += QLatin1Char(' ') + tr("Not connected: %1.").arg(missing.join(", "));
+        m_warning = true;
+    }
+    m_status = message;
+    emit statusChanged();
+    return true;
+}
+
+bool Backend::applyLayout(const QVariantList &layout)
+{
+    QVariantList cleaned = normaliseLayout(layout);
+    if (cleaned.isEmpty()) {
+        m_error = tr("There are no displays to apply.");
+        emit changed();
+        return false;
+    }
+
+    if (m_options.dryRun) {
+        for (const QVariant &entry : std::as_const(cleaned)) {
             const QVariantMap move = entry.toMap();
             for (int i = 0; i < m_displays.size(); ++i) {
                 QVariantMap display = m_displays.at(i).toMap();
                 if (display.value("name").toString() != move.value("name").toString())
                     continue;
-                display.insert("logicalX", qRound(move.value("x").toDouble()));
-                display.insert("logicalY", qRound(move.value("y").toDouble()));
+                display.insert("logicalX", move.value("x").toInt());
+                display.insert("logicalY", move.value("y").toInt());
+                display.insert("mode", move.value("mode").toString());
+                display.insert("scale", move.value("scale").toDouble());
+                display.insert("transform", move.value("transform").toInt());
                 m_displays[i] = display;
             }
         }
+        detectActiveProfile();
         emit displaysChanged();
         m_status = tr("Demo layout applied. The real desktop was left alone.");
         emit statusChanged();
         return true;
     }
 
-    refresh();
+    for (const QVariant &entry : cleaned) {
+        const QVariantMap move = entry.toMap();
+        const QString name = move.value("name").toString();
+        if (displayByName(name).isEmpty())
+            continue;
 
-    if (!writeConfig(layout)) {
-        // writeConfig left the reason in m_status.
-        emit statusChanged();
-        return true;
+        const QString expression = QStringLiteral(
+                                       "hl.monitor({ output = \"%1\", mode = \"%2\", position = \"%3x%4\", scale = %5, transform = %6 })")
+                                       .arg([&] {
+                                           QString escaped = name;
+                                           escaped.replace('\\', QStringLiteral("\\\\"));
+                                           escaped.replace('"', QStringLiteral("\\\""));
+                                           return escaped;
+                                       }(),
+                                           move.value("mode").toString())
+                                       .arg(move.value("x").toInt())
+                                       .arg(move.value("y").toInt())
+                                       .arg(QString::number(move.value("scale").toDouble(), 'g', 6))
+                                       .arg(move.value("transform").toInt());
+
+        bool ok = false;
+        const QByteArray output = runHyprctl({"eval", expression}, &ok);
+        if (!ok || output.trimmed() != QByteArrayLiteral("ok")) {
+            const QString failure = tr("Hyprland rejected the layout for %1: %2")
+                                        .arg(name, QString::fromUtf8(output).trimmed());
+            refresh();
+            m_error = failure;
+            emit changed();
+            return false;
+        }
     }
 
-    m_status = tr("Applied and saved to %1.").arg(QFileInfo(configPath()).fileName());
+    refresh();
+
+    if (!writeConfig(cleaned))
+        return true;
+
+    m_status = tr("Applied and saved to %1.").arg(QFileInfo(configFile()).fileName());
     m_warning = false;
-    emit statusChanged();
     return true;
 }
 
 bool Backend::writeConfig(const QVariantList &layout)
 {
-    const QString path = configPath();
+    const QString path = configFile();
     if (path.isEmpty()) {
         m_status = tr("Applied for this session. No monitors.lua was found to save it in.");
         m_warning = true;
         return false;
-    }
-
-    QVariantList saved = m_displays;
-    for (const QVariant &entry : layout) {
-        const QVariantMap move = entry.toMap();
-        for (int i = 0; i < saved.size(); ++i) {
-            QVariantMap display = saved.at(i).toMap();
-            if (display.value("name").toString() != move.value("name").toString())
-                continue;
-            // Hyprland may have rounded a position; the requested one is what
-            // the user saw, and the two agree once rounded.
-            display.insert("logicalX", qRound(move.value("x").toDouble()));
-            display.insert("logicalY", qRound(move.value("y").toDouble()));
-            saved[i] = display;
-        }
     }
 
     QString content;
@@ -409,7 +608,7 @@ bool Backend::writeConfig(const QVariantList &layout)
         cleaned += '\n';
     if (!cleaned.isEmpty())
         cleaned += '\n';
-    cleaned += renderBlock(saved, path.endsWith(QLatin1String(".lua")));
+    cleaned += renderBlock(layout, path.endsWith(QLatin1String(".lua")));
 
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly) || file.write(cleaned.toUtf8()) < 0 || !file.commit()) {
@@ -421,9 +620,514 @@ bool Backend::writeConfig(const QVariantList &layout)
     return true;
 }
 
+// ---- Brightness (DDC/CI) -------------------------------------------------
+
+void Backend::detectBrightnessBuses()
+{
+    if (m_busesDetected)
+        return;
+
+    bool ok = false;
+    const QByteArray output = runTool(m_options.ddcutil,
+                                      {"--skip-ddc-checks", "detect", "--brief"}, &ok, 8000);
+    if (!ok)
+        return;
+
+    static const QRegularExpression busPattern(QStringLiteral(R"(/i2c-(\d+))"));
+    static const QRegularExpression connectorPattern(QStringLiteral(R"(DRM[ _]connector:\s+card\d+-(.+))"));
+    int bus = -1;
+    for (const QByteArray &rawLine : output.split('\n')) {
+        const QString line = QString::fromUtf8(rawLine);
+        const auto busMatch = busPattern.match(line);
+        if (busMatch.hasMatch()) {
+            bus = busMatch.captured(1).toInt();
+            continue;
+        }
+        const auto connectorMatch = connectorPattern.match(line);
+        if (connectorMatch.hasMatch() && bus > 0) {
+            Ddc &info = m_ddc[connectorMatch.captured(1).trimmed()];
+            info.bus = bus;
+        }
+    }
+    m_busesDetected = true;
+}
+
+bool Backend::readBrightness(const QString &name)
+{
+    m_ddc[name].tried = true;
+    if (m_options.ddcutil.isEmpty())
+        return false;
+
+    if (!m_busesDetected || m_ddc.value(name).bus < 0) {
+        // A monitor that arrived after the first probe is not in the cached
+        // map yet, so look at the buses again.
+        m_busesDetected = false;
+        detectBrightnessBuses();
+    }
+
+    const int bus = m_ddc.value(name).bus;
+    if (bus < 0) {
+        m_ddc[name].percent = -2;
+        return false;
+    }
+
+    bool ok = false;
+    const QByteArray output =
+        runTool(m_options.ddcutil,
+                {"--bus", QString::number(bus), "--skip-ddc-checks", "getvcp", "10", "--brief"},
+                &ok, 8000);
+    if (!ok) {
+        m_ddc[name].percent = -2;
+        return false;
+    }
+
+    static const QRegularExpression valuePattern(QStringLiteral(R"(VCP\s+10\s+C\s+(\d+)\s+(\d+))"));
+    const auto match = valuePattern.match(QString::fromUtf8(output));
+    const int current = match.hasMatch() ? match.captured(1).toInt() : -1;
+    const int maximum = match.hasMatch() ? match.captured(2).toInt() : 0;
+    if (current < 0 || maximum <= 0) {
+        m_ddc[name].percent = -2;
+        return false;
+    }
+
+    m_ddc[name].maximum = maximum;
+    m_ddc[name].percent = qRound(current * 100.0 / maximum);
+    return true;
+}
+
+void Backend::probeBrightness()
+{
+    for (const QVariant &entry : std::as_const(m_displays)) {
+        const QString name = entry.toMap().value("name").toString();
+        if (name.isEmpty() || (m_ddc.contains(name) && m_ddc.value(name).tried))
+            continue;
+        readBrightness(name);
+    }
+}
+
+void Backend::setBrightness(const QString &name, int percent)
+{
+    if (name.isEmpty())
+        return;
+    percent = qBound(0, percent, 100);
+
+    if (m_options.dryRun) {
+        noteBrightness(name, percent);
+        return;
+    }
+
+    m_pendingBrightness.insert(name, percent);
+    processBrightnessQueue();
+}
+
+void Backend::processBrightnessQueue()
+{
+    if (m_ddcProcess.state() != QProcess::NotRunning || m_pendingBrightness.isEmpty())
+        return;
+
+    auto it = m_pendingBrightness.begin();
+    const QString name = it.key();
+    const int percent = it.value();
+    m_pendingBrightness.erase(it);
+
+    if (m_options.ddcutil.isEmpty()) {
+        processBrightnessQueue();
+        return;
+    }
+
+    if (!m_ddc.contains(name) || m_ddc[name].maximum <= 0) {
+        if (!readBrightness(name))
+            m_ddc[name].maximum = 0;
+    }
+
+    Ddc &info = m_ddc[name];
+    if (info.bus < 0 || info.maximum <= 0) {
+        m_status = tr("Brightness is not available on %1.").arg(name);
+        m_warning = true;
+        emit statusChanged();
+        processBrightnessQueue();
+        return;
+    }
+
+    const int raw = qBound(0, qRound(percent * info.maximum / 100.0), info.maximum);
+    m_ddcCurrentName = name;
+    m_ddcCurrentPercent = percent;
+    m_ddcProcess.start(m_options.ddcutil,
+                       {"--bus", QString::number(info.bus), "--skip-ddc-checks", "setvcp", "10",
+                        QString::number(raw)});
+}
+
+void Backend::finishBrightnessWrite()
+{
+    const QString name = m_ddcCurrentName;
+    const int percent = m_ddcCurrentPercent;
+    m_ddcCurrentName.clear();
+    m_ddcCurrentPercent = -1;
+
+    if (!name.isEmpty()) {
+        const bool ok = m_ddcProcess.exitStatus() == QProcess::NormalExit
+                        && m_ddcProcess.exitCode() == 0;
+        if (ok) {
+            m_ddc[name].percent = percent;
+            noteBrightness(name, percent);
+        } else {
+            m_status = tr("Could not set the brightness of %1.").arg(name);
+            m_warning = true;
+            emit statusChanged();
+        }
+    }
+    processBrightnessQueue();
+}
+
+void Backend::noteBrightness(const QString &name, int percent)
+{
+    for (int i = 0; i < m_displays.size(); ++i) {
+        QVariantMap display = m_displays.at(i).toMap();
+        if (display.value("name").toString() != name)
+            continue;
+        display.insert("brightness", percent);
+        m_displays[i] = display;
+        break;
+    }
+    if (m_ddc.contains(name))
+        m_ddc[name].percent = percent;
+    emit brightnessChanged(name, percent);
+}
+
+// ---- Profiles ------------------------------------------------------------
+
+void Backend::loadProfiles()
+{
+    m_profiles.clear();
+    QFile file(m_profilesDirectory + "/profiles.json");
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+
+    const QJsonDocument document = QJsonDocument::fromJson(file.readAll());
+    if (!document.isObject())
+        return;
+
+    for (const QJsonValue &value : document.object().value("profiles").toArray()) {
+        const QJsonObject object = value.toObject();
+        const QString name = object.value("name").toString().trimmed();
+        if (name.isEmpty())
+            continue;
+
+        QVariantList displays;
+        for (const QJsonValue &displayValue : object.value("displays").toArray()) {
+            const QJsonObject display = displayValue.toObject();
+            const QString displayName = display.value("name").toString();
+            if (displayName.isEmpty())
+                continue;
+            QVariantMap entry;
+            entry.insert("name", displayName);
+            entry.insert("x", display.value("x").toInt());
+            entry.insert("y", display.value("y").toInt());
+            entry.insert("mode", display.value("mode").toString());
+            entry.insert("scale", display.value("scale").toDouble(1.0));
+            entry.insert("transform", display.value("transform").toInt());
+            entry.insert("brightness", display.value("brightness").toInt(-1));
+            displays.append(entry);
+        }
+
+        QVariantMap profile;
+        profile.insert("name", name);
+        profile.insert("displays", displays);
+        profile.insert("temperature", qBound(2500, object.value("temperature").toInt(6500), 6500));
+        m_profiles.append(profile);
+    }
+}
+
+bool Backend::writeProfiles()
+{
+    if (m_profilesDirectory.isEmpty()) {
+        m_status = tr("There is nowhere to save profiles.");
+        m_warning = true;
+        return false;
+    }
+    QDir().mkpath(m_profilesDirectory);
+
+    const QString path = m_profilesDirectory + "/profiles.json";
+    if (!m_profilesBackedUp && QFileInfo::exists(path)) {
+        // One backup per run, before the first change, like the monitor config.
+        QFile::copy(path, path + ".bak." + QString::number(QDateTime::currentSecsSinceEpoch()));
+        m_profilesBackedUp = true;
+    }
+
+    QJsonArray profiles;
+    for (const QVariant &entry : std::as_const(m_profiles))
+        profiles.append(QJsonObject::fromVariantMap(entry.toMap()));
+
+    QJsonObject root;
+    root.insert("version", 1);
+    root.insert("profiles", profiles);
+
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)
+        || file.write(QJsonDocument(root).toJson(QJsonDocument::Indented)) < 0 || !file.commit()) {
+        m_status = tr("Could not save profiles: %1").arg(file.errorString());
+        m_warning = true;
+        return false;
+    }
+    return true;
+}
+
+QVariantMap Backend::profileByName(const QString &name) const
+{
+    for (const QVariant &entry : m_profiles) {
+        const QVariantMap profile = entry.toMap();
+        if (profile.value("name").toString() == name)
+            return profile;
+    }
+    return {};
+}
+
+bool Backend::saveProfile(const QString &name, const QVariantList &layout, int temperature)
+{
+    const QString clean = name.trimmed();
+    if (clean.isEmpty()) {
+        m_error = tr("A profile needs a name.");
+        emit changed();
+        return false;
+    }
+    if (clean.size() > 48) {
+        m_error = tr("A profile name can be at most 48 characters.");
+        emit changed();
+        return false;
+    }
+
+    const QVariantList displays = normaliseLayout(layout);
+    if (displays.isEmpty()) {
+        m_error = tr("There are no displays to save.");
+        emit changed();
+        return false;
+    }
+
+    QVariantMap profile;
+    profile.insert("name", clean);
+    profile.insert("displays", displays);
+    profile.insert("temperature", qBound(2500, temperature, 6500));
+
+    bool replaced = false;
+    for (int i = 0; i < m_profiles.size(); ++i) {
+        if (m_profiles.at(i).toMap().value("name").toString() != clean)
+            continue;
+        m_profiles[i] = profile;
+        replaced = true;
+        break;
+    }
+    if (!replaced)
+        m_profiles.append(profile);
+
+    if (!writeProfiles()) {
+        emit statusChanged();
+        return false;
+    }
+
+    m_error.clear();
+    m_warning = false;
+    detectActiveProfile();
+    m_status = replaced ? tr("Updated profile %1.").arg(clean)
+                        : tr("Saved profile %1.").arg(clean);
+    emit profilesChanged();
+    emit statusChanged();
+    emit changed();
+    return true;
+}
+
+bool Backend::deleteProfile(const QString &name)
+{
+    for (int i = 0; i < m_profiles.size(); ++i) {
+        if (m_profiles.at(i).toMap().value("name").toString() != name)
+            continue;
+        m_profiles.removeAt(i);
+        if (!writeProfiles()) {
+            emit statusChanged();
+            return false;
+        }
+        if (m_activeProfile == name)
+            setActiveProfile(QString());
+        m_status = tr("Deleted profile %1.").arg(name);
+        m_warning = false;
+        emit profilesChanged();
+        emit statusChanged();
+        return true;
+    }
+
+    m_error = tr("There is no profile called %1.").arg(name);
+    emit changed();
+    return false;
+}
+
+void Backend::detectActiveProfile()
+{
+    QString match;
+    for (const QVariant &entry : std::as_const(m_profiles)) {
+        const QVariantMap profile = entry.toMap();
+        const QVariantList displays = profile.value("displays").toList();
+        if (displays.size() != m_displays.size())
+            continue;
+
+        bool same = true;
+        for (const QVariant &displayEntry : displays) {
+            const QVariantMap saved = displayEntry.toMap();
+            const QVariantMap live = displayByName(saved.value("name").toString());
+            if (live.isEmpty() || saved.value("x").toInt() != live.value("logicalX").toInt()
+                || saved.value("y").toInt() != live.value("logicalY").toInt()
+                || saved.value("mode").toString() != live.value("mode").toString()
+                || !closeEnough(saved.value("scale").toDouble(),
+                                live.value("scale").toDouble())
+                || saved.value("transform").toInt() != live.value("transform").toInt()) {
+                same = false;
+                break;
+            }
+        }
+        if (same) {
+            match = profile.value("name").toString();
+            break;
+        }
+    }
+    setActiveProfile(match);
+}
+
+void Backend::setActiveProfile(const QString &name)
+{
+    if (m_activeProfile == name)
+        return;
+    m_activeProfile = name;
+    emit activeProfileChanged();
+}
+
+// ---- Warmth (hyprsunset) -------------------------------------------------
+
+void Backend::readWarmth()
+{
+    int kelvin = 6500;
+    QFile file(m_profilesDirectory + "/warmth");
+    if (file.open(QIODevice::ReadOnly)) {
+        const int stored = file.readAll().trimmed().toInt();
+        if (stored >= 2500 && stored <= 6500)
+            kelvin = stored >= 6400 ? 6500 : stored;
+    }
+
+    // Without a running hyprsunset no tint is applied, whatever the last state
+    // file says, so report neutral instead of a warmth that is not on screen.
+    if (!m_options.dryRun) {
+        bool ok = false;
+        runHyprctl({"hyprsunset", "temperature"}, &ok);
+        if (!ok)
+            kelvin = 6500;
+    }
+
+    if (kelvin != m_temperature) {
+        m_temperature = kelvin;
+        emit temperatureChanged();
+    }
+}
+
+void Backend::writeWarmth(int kelvin)
+{
+    if (m_profilesDirectory.isEmpty())
+        return;
+    QDir().mkpath(m_profilesDirectory);
+    QSaveFile file(m_profilesDirectory + "/warmth");
+    if (!file.open(QIODevice::WriteOnly))
+        return;
+    file.write(QString::number(kelvin).toUtf8());
+    file.commit();
+}
+
+void Backend::setTemperature(int kelvin)
+{
+    kelvin = qBound(2500, (kelvin / 100) * 100, 6500);
+    if (kelvin > 6400)
+        kelvin = 6500;
+    m_temperatureTarget = kelvin;
+    if (kelvin != m_temperature) {
+        m_temperature = kelvin;
+        emit temperatureChanged();
+    }
+    if (m_options.dryRun) {
+        writeWarmth(kelvin);
+        return;
+    }
+    m_sunsetDebounce.start();
+}
+
+void Backend::applyTemperature()
+{
+    const int target = m_temperatureTarget;
+    if (target >= 6500) {
+        bool ok = false;
+        runHyprctl({"hyprsunset", "identity"}, &ok);
+        writeWarmth(6500);
+        return;
+    }
+
+    bool ok = false;
+    runHyprctl({"hyprsunset", "temperature", QString::number(target)}, &ok);
+    if (ok) {
+        writeWarmth(target);
+        m_sunsetAttempts = 0;
+        // A hyprsunset that has only just started applies its own profile at
+        // the end of startup, which can land after this call. Resend once.
+        QTimer::singleShot(600, this, [this, target] {
+            if (m_temperatureTarget != target || m_options.dryRun)
+                return;
+            bool again = false;
+            runHyprctl({"hyprsunset", "temperature", QString::number(target)}, &again);
+        });
+        return;
+    }
+
+    if (m_sunsetAttempts == 0) {
+        const QString uwsm = QStandardPaths::findExecutable("uwsm-app");
+        if (!uwsm.isEmpty())
+            QProcess::startDetached(uwsm, {"--", "hyprsunset"});
+        else
+            QProcess::startDetached(QStringLiteral("hyprsunset"), {});
+    }
+    ++m_sunsetAttempts;
+    if (!m_sunsetPoll.isActive())
+        m_sunsetPoll.start();
+}
+
+void Backend::pollForSunset()
+{
+    const int target = m_temperatureTarget;
+    if (target >= 6500) {
+        m_sunsetPoll.stop();
+        m_sunsetAttempts = 0;
+        return;
+    }
+
+    bool ok = false;
+    runHyprctl({"hyprsunset", "temperature", QString::number(target)}, &ok);
+    if (ok) {
+        m_sunsetPoll.stop();
+        m_sunsetAttempts = 0;
+        writeWarmth(target);
+        return;
+    }
+
+    if (++m_sunsetAttempts > 16) {
+        m_sunsetPoll.stop();
+        m_sunsetAttempts = 0;
+        m_temperature = 6500;
+        m_temperatureTarget = 6500;
+        writeWarmth(6500);
+        m_status = tr("Could not start hyprsunset, so the warmth was not applied.");
+        m_warning = true;
+        emit temperatureChanged();
+        emit statusChanged();
+    }
+}
+
+// ---- Hyprland events -----------------------------------------------------
+
 void Backend::watchHyprland()
 {
-    if (m_dryRun)
+    if (m_options.dryRun)
         return;
 
     const QString signature = qEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE");

@@ -6,10 +6,10 @@ import QtQuick.Layouts
 ApplicationWindow {
     id: win
 
-    width: 1000
-    height: 680
-    minimumWidth: 720
-    minimumHeight: 520
+    width: 1140
+    height: 800
+    minimumWidth: 900
+    minimumHeight: 620
     visible: true
     title: qsTr("Arrange displays")
     color: "#0c0d0f"
@@ -37,13 +37,23 @@ ApplicationWindow {
     property bool guideYVisible: false
     property bool dirty: false
     property bool touching: true
+    property int revision: 0
+    property bool reloadPending: false
+
     property bool helpVisible: false
+    property bool saveDialogVisible: false
+    property bool deleteDialogVisible: false
+    property bool confirmProfileVisible: false
     property bool quitPromptVisible: false
     property bool allowQuit: false
-    property bool reloadPending: false
-    property int revision: 0
+    property string saveName: ""
+    property string deleteTarget: ""
+    property string pendingProfile: ""
 
-    readonly property int pad: 54
+    readonly property bool dialogVisible: saveDialogVisible || deleteDialogVisible
+                                          || confirmProfileVisible || quitPromptVisible
+
+    readonly property int pad: Math.max(18, Math.min(54, Math.min(canvas.width, canvas.height) * 0.14))
     readonly property color ink: "#e9ebed"
     readonly property color muted: "#8f959c"
     readonly property color faint: "#60666d"
@@ -58,6 +68,30 @@ ApplicationWindow {
             if (monitors.get(i).name === name)
                 return i
         return -1
+    }
+
+    readonly property var selectedDisplay: {
+        var tick = revision
+        var index = findIndex(selectedName)
+        return index >= 0 ? monitors.get(index) : null
+    }
+
+    readonly property int selectedBrightness: {
+        var tick = revision
+        var display = selectedDisplay
+        return display ? display.brightness : -1
+    }
+
+    readonly property int warmthPercent: Math.max(0, Math.min(100,
+        Math.round((6500 - backend.temperature) / 40)))
+
+    readonly property bool saveNameExists: {
+        var name = saveName.trim()
+        var list = backend.profiles
+        for (var i = 0; i < list.length; ++i)
+            if (list[i].name === name && name.length > 0)
+                return true
+        return false
     }
 
     function loadDisplays() {
@@ -85,8 +119,17 @@ ApplicationWindow {
                 refresh: display.refresh,
                 mode: display.mode,
                 focused: display.focused,
+                brightness: display.brightness,
                 baseX: display.logicalX,
-                baseY: display.logicalY
+                baseY: display.logicalY,
+                baseLogicalW: display.logicalW,
+                baseLogicalH: display.logicalH,
+                basePixelW: display.pixelW,
+                basePixelH: display.pixelH,
+                baseRefresh: display.refresh,
+                baseMode: display.mode,
+                baseScale: display.scale,
+                baseTransform: display.transform
             })
         }
 
@@ -110,7 +153,10 @@ ApplicationWindow {
         var changed = false
         for (var i = 0; i < monitors.count; ++i) {
             var display = monitors.get(i)
-            if (display.logicalX !== display.baseX || display.logicalY !== display.baseY) {
+            if (display.logicalX !== display.baseX || display.logicalY !== display.baseY
+                || display.mode !== display.baseMode
+                || Math.abs(display.screenScale - display.baseScale) > 0.001
+                || display.transformCode !== display.baseTransform) {
                 changed = true
                 break
             }
@@ -144,8 +190,8 @@ ApplicationWindow {
         return false
     }
 
-    // Fit every display (and the gaps between them) into the canvas with a
-    // margin, and keep that view steady while a display is being dragged.
+    // Fit every display into the canvas with a margin, and keep that view
+    // steady while a display is being dragged.
     function recalcView() {
         if (monitors.count === 0 || canvas.width < 2 || canvas.height < 2) {
             zoom = 0.2
@@ -176,7 +222,6 @@ ApplicationWindow {
     // ---- Drag and drop ---------------------------------------------------
 
     function monitorAt(px, py) {
-        // Topmost first: the dragged card is drawn above the rest.
         for (var i = monitors.count - 1; i >= 0; --i) {
             var display = monitors.get(i)
             var left = viewX + display.logicalX * zoom
@@ -246,8 +291,7 @@ ApplicationWindow {
     }
 
     // Aligns the dragged rectangle to an edge or the middle of another display
-    // when it is close, the way screens snap together in macOS. The guide line
-    // is drawn where the edges meet.
+    // when it is close. The guide line is drawn where the edges meet.
     function snapPosition(x, y) {
         if (dragIndex < 0)
             return { x: x, y: y }
@@ -306,6 +350,137 @@ ApplicationWindow {
         return { x: guideXVisible ? valueX : x, y: guideYVisible ? valueY : y }
     }
 
+    // ---- Display settings ------------------------------------------------
+
+    function restageSize(index) {
+        if (index < 0)
+            return
+        var display = monitors.get(index)
+        var rotated = display.transformCode % 2 === 1
+        var width = rotated ? display.pixelH : display.pixelW
+        var height = rotated ? display.pixelW : display.pixelH
+        monitors.setProperty(index, "logicalW", Math.max(1, Math.round(width / display.screenScale)))
+        monitors.setProperty(index, "logicalH", Math.max(1, Math.round(height / display.screenScale)))
+    }
+
+    function setModeForSelected(option) {
+        if (!option)
+            return
+        var index = findIndex(selectedName)
+        if (index < 0)
+            return
+        monitors.setProperty(index, "mode", option.mode)
+        monitors.setProperty(index, "pixelW", option.width)
+        monitors.setProperty(index, "pixelH", option.height)
+        monitors.setProperty(index, "refresh", option.refresh)
+        restageSize(index)
+        recalcView()
+        refreshDirty()
+    }
+
+    function setScaleForSelected(option) {
+        if (!option)
+            return
+        var index = findIndex(selectedName)
+        if (index < 0)
+            return
+        monitors.setProperty(index, "screenScale", option.value)
+        restageSize(index)
+        recalcView()
+        refreshDirty()
+    }
+
+    function setRotationForSelected(option) {
+        if (!option)
+            return
+        var index = findIndex(selectedName)
+        if (index < 0)
+            return
+        monitors.setProperty(index, "transformCode", option.value)
+        restageSize(index)
+        recalcView()
+        refreshDirty()
+    }
+
+    function numberText(value) {
+        return Math.abs(value - Math.round(value)) < 0.005
+               ? Math.round(value).toString()
+               : value.toFixed(2)
+    }
+
+    function scaleText(value) {
+        return numberText(value) + "×"
+    }
+
+    function modeOptions(name) {
+        var result = []
+        var modes = modesFor(name)
+        for (var i = 0; i < modes.length; ++i) {
+            var mode = modes[i]
+            result.push({
+                text: mode.width + " × " + mode.height + " · " + numberText(mode.refresh) + " Hz",
+                value: mode.mode,
+                mode: mode.mode,
+                width: mode.width,
+                height: mode.height,
+                refresh: mode.refresh
+            })
+        }
+        return result
+    }
+
+    // The resolved mode list comes from the backend rather than the ListModel:
+    // ListModel turns a role that is a list into a nested model, which loses the
+    // plain array the picker needs.
+    function modesFor(name) {
+        var list = backend.displays
+        for (var i = 0; i < list.length; ++i)
+            if (list[i].name === name)
+                return list[i].modes
+        return []
+    }
+
+    function scaleOptions(current) {
+        var values = [1, 1.25, 1.5, 1.6, 1.75, 2, 2.25, 2.5, 3]
+        var found = false
+        for (var i = 0; i < values.length; ++i)
+            if (Math.abs(values[i] - current) < 0.001)
+                found = true
+        if (!found && current > 0)
+            values.push(current)
+        values.sort(function (a, b) { return a - b })
+
+        var result = []
+        for (var j = 0; j < values.length; ++j)
+            result.push({ text: scaleText(values[j]), value: values[j] })
+        return result
+    }
+
+    function rotationOptions() {
+        return [
+            { text: qsTr("Landscape"), value: 0 },
+            { text: qsTr("Portrait 90°"), value: 1 },
+            { text: qsTr("Upside down"), value: 2 },
+            { text: qsTr("Portrait 270°"), value: 3 }
+        ]
+    }
+
+    function indexOfMode(modes, mode) {
+        if (!modes)
+            return -1
+        for (var i = 0; i < modes.length; ++i)
+            if (modes[i].mode === mode)
+                return i
+        return -1
+    }
+
+    function indexOfValue(options, value) {
+        for (var i = 0; i < options.length; ++i)
+            if (Math.abs(options[i].value - value) < 0.001)
+                return i
+        return -1
+    }
+
     // ---- Actions ---------------------------------------------------------
 
     function select(name) {
@@ -332,15 +507,27 @@ ApplicationWindow {
         refreshDirty()
     }
 
-    function applyLayout() {
-        if (!dirty || dragging)
-            return
+    function currentLayout() {
         var layout = []
         for (var i = 0; i < monitors.count; ++i) {
             var display = monitors.get(i)
-            layout.push({ "name": display.name, "x": display.logicalX, "y": display.logicalY })
+            layout.push({
+                "name": display.name,
+                "x": display.logicalX,
+                "y": display.logicalY,
+                "mode": display.mode,
+                "scale": display.screenScale,
+                "transform": display.transformCode,
+                "brightness": display.brightness
+            })
         }
-        backend.apply(layout)
+        return layout
+    }
+
+    function applyLayout() {
+        if (!dirty || dragging)
+            return
+        backend.apply(currentLayout())
     }
 
     function revertLayout() {
@@ -349,8 +536,76 @@ ApplicationWindow {
         for (var i = 0; i < monitors.count; ++i) {
             monitors.setProperty(i, "logicalX", monitors.get(i).baseX)
             monitors.setProperty(i, "logicalY", monitors.get(i).baseY)
+            monitors.setProperty(i, "logicalW", monitors.get(i).baseLogicalW)
+            monitors.setProperty(i, "logicalH", monitors.get(i).baseLogicalH)
+            monitors.setProperty(i, "pixelW", monitors.get(i).basePixelW)
+            monitors.setProperty(i, "pixelH", monitors.get(i).basePixelH)
+            monitors.setProperty(i, "refresh", monitors.get(i).baseRefresh)
+            monitors.setProperty(i, "mode", monitors.get(i).baseMode)
+            monitors.setProperty(i, "screenScale", monitors.get(i).baseScale)
+            monitors.setProperty(i, "transformCode", monitors.get(i).baseTransform)
         }
+        recalcView()
         refreshDirty()
+    }
+
+    function requestProfile(name) {
+        if (name === backend.activeProfile && !dirty)
+            return
+        if (dirty) {
+            pendingProfile = name
+            confirmProfileVisible = true
+            return
+        }
+        doApplyProfile(name)
+    }
+
+    function doApplyProfile(name) {
+        confirmProfileVisible = false
+        pendingProfile = ""
+        backend.applyProfile(name)
+    }
+
+    function profileSummary(profile) {
+        var lines = []
+        var displays = profile.displays || []
+        for (var i = 0; i < displays.length; ++i) {
+            var display = displays[i]
+            lines.push(display.name + " · " + (display.mode || "").split("@")[0]
+                       + " · " + scaleText(display.scale))
+        }
+        lines.push(profile.temperature >= 6500
+                   ? qsTr("No warmth")
+                   : qsTr("%1 K warmth").arg(profile.temperature))
+        return lines.join("\n")
+    }
+
+    function openSaveDialog() {
+        if (monitors.count === 0)
+            return
+        saveName = backend.activeProfile
+        saveInput.text = saveName
+        saveDialogVisible = true
+        saveInput.forceActiveFocus()
+        saveInput.selectAll()
+    }
+
+    function saveCurrentProfile() {
+        var name = saveName.trim()
+        if (name.length === 0)
+            return
+        if (backend.saveProfile(name, currentLayout(), backend.temperature))
+            saveDialogVisible = false
+    }
+
+    function requestDelete(name) {
+        deleteTarget = name
+        deleteDialogVisible = true
+    }
+
+    function confirmDelete() {
+        backend.deleteProfile(deleteTarget)
+        deleteDialogVisible = false
     }
 
     function requestQuit() {
@@ -358,6 +613,24 @@ ApplicationWindow {
             quitPromptVisible = true
         else
             Qt.quit()
+    }
+
+    function handleEscape() {
+        if (quitPromptVisible)
+            quitPromptVisible = false
+        else if (confirmProfileVisible) {
+            confirmProfileVisible = false
+            pendingProfile = ""
+        } else if (deleteDialogVisible)
+            deleteDialogVisible = false
+        else if (saveDialogVisible)
+            saveDialogVisible = false
+        else if (helpVisible)
+            helpVisible = false
+        else if (dragging)
+            endDrag(true)
+        else
+            selectedName = ""
     }
 
     readonly property string statusLine: {
@@ -381,6 +654,7 @@ ApplicationWindow {
             return ""
         var display = monitors.get(index)
         return display.name + "   x " + display.logicalX + "   y " + display.logicalY
+               + "   " + scaleText(display.screenScale)
     }
 
     onClosing: function(close) {
@@ -392,65 +666,90 @@ ApplicationWindow {
 
     Connections {
         target: backend
-        function onDisplaysChanged() { win.loadDisplays() }
+
+        function onDisplaysChanged() {
+            win.loadDisplays()
+        }
+
+        function onBrightnessChanged(name, percent) {
+            var index = win.findIndex(name)
+            if (index >= 0) {
+                monitors.setProperty(index, "brightness", percent)
+                win.revision = win.revision + 1
+            }
+        }
     }
 
     Component.onCompleted: loadDisplays()
 
-    Shortcut { sequence: "?"; context: Qt.ApplicationShortcut
+    Shortcut { sequence: "?"; context: Qt.ApplicationShortcut; enabled: !win.dialogVisible
         onActivated: win.helpVisible = !win.helpVisible }
     Shortcut { sequence: "Escape"; context: Qt.ApplicationShortcut
-        onActivated: {
-            if (win.helpVisible)
-                win.helpVisible = false
-            else if (win.quitPromptVisible)
-                win.quitPromptVisible = false
-            else if (win.dragging)
-                win.endDrag(true)
-            else
-                win.selectedName = ""
-        } }
-    Shortcut { sequence: "Space"; context: Qt.ApplicationShortcut; enabled: !win.helpVisible && !win.quitPromptVisible
+        onActivated: win.handleEscape() }
+    Shortcut { sequence: "Space"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
         onActivated: win.applyLayout() }
-    Shortcut { sequence: "r"; context: Qt.ApplicationShortcut; enabled: !win.helpVisible && !win.quitPromptVisible
+    Shortcut { sequence: "r"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
         onActivated: win.revertLayout() }
-    Shortcut { sequence: "q"; context: Qt.ApplicationShortcut; enabled: !win.helpVisible && !win.quitPromptVisible
+    Shortcut { sequence: "q"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
         onActivated: win.requestQuit() }
+    Shortcut { sequence: "Ctrl+S"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
+        onActivated: win.openSaveDialog() }
 
-    Shortcut { sequence: "Left"; context: Qt.ApplicationShortcut; enabled: !win.helpVisible && !win.quitPromptVisible
+    Shortcut { sequence: "Left"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
         onActivated: win.nudge(-1, 0) }
-    Shortcut { sequence: "Right"; context: Qt.ApplicationShortcut; enabled: !win.helpVisible && !win.quitPromptVisible
+    Shortcut { sequence: "Right"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
         onActivated: win.nudge(1, 0) }
-    Shortcut { sequence: "Up"; context: Qt.ApplicationShortcut; enabled: !win.helpVisible && !win.quitPromptVisible
+    Shortcut { sequence: "Up"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
         onActivated: win.nudge(0, -1) }
-    Shortcut { sequence: "Down"; context: Qt.ApplicationShortcut; enabled: !win.helpVisible && !win.quitPromptVisible
+    Shortcut { sequence: "Down"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
         onActivated: win.nudge(0, 1) }
-    Shortcut { sequence: "Shift+Left"; context: Qt.ApplicationShortcut; enabled: !win.helpVisible && !win.quitPromptVisible
+    Shortcut { sequence: "Shift+Left"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
         onActivated: win.nudge(-10, 0) }
-    Shortcut { sequence: "Shift+Right"; context: Qt.ApplicationShortcut; enabled: !win.helpVisible && !win.quitPromptVisible
+    Shortcut { sequence: "Shift+Right"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
         onActivated: win.nudge(10, 0) }
-    Shortcut { sequence: "Shift+Up"; context: Qt.ApplicationShortcut; enabled: !win.helpVisible && !win.quitPromptVisible
+    Shortcut { sequence: "Shift+Up"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
         onActivated: win.nudge(0, -10) }
-    Shortcut { sequence: "Shift+Down"; context: Qt.ApplicationShortcut; enabled: !win.helpVisible && !win.quitPromptVisible
+    Shortcut { sequence: "Shift+Down"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
         onActivated: win.nudge(0, 10) }
 
-    Shortcut { sequence: "1"; context: Qt.ApplicationShortcut; enabled: !win.helpVisible && !win.quitPromptVisible
+    Shortcut { sequence: "1"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
         onActivated: win.selectByNumber(1) }
-    Shortcut { sequence: "2"; context: Qt.ApplicationShortcut; enabled: !win.helpVisible && !win.quitPromptVisible
+    Shortcut { sequence: "2"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
         onActivated: win.selectByNumber(2) }
-    Shortcut { sequence: "3"; context: Qt.ApplicationShortcut; enabled: !win.helpVisible && !win.quitPromptVisible
+    Shortcut { sequence: "3"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
         onActivated: win.selectByNumber(3) }
-    Shortcut { sequence: "4"; context: Qt.ApplicationShortcut; enabled: !win.helpVisible && !win.quitPromptVisible
+    Shortcut { sequence: "4"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
         onActivated: win.selectByNumber(4) }
-    Shortcut { sequence: "5"; context: Qt.ApplicationShortcut; enabled: !win.helpVisible && !win.quitPromptVisible
+    Shortcut { sequence: "5"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
         onActivated: win.selectByNumber(5) }
-    Shortcut { sequence: "6"; context: Qt.ApplicationShortcut; enabled: !win.helpVisible && !win.quitPromptVisible
+    Shortcut { sequence: "6"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
         onActivated: win.selectByNumber(6) }
-    Shortcut { sequence: "7"; context: Qt.ApplicationShortcut; enabled: !win.helpVisible && !win.quitPromptVisible
+    Shortcut { sequence: "7"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
         onActivated: win.selectByNumber(7) }
-    Shortcut { sequence: "8"; context: Qt.ApplicationShortcut; enabled: !win.helpVisible && !win.quitPromptVisible
+    Shortcut { sequence: "8"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
         onActivated: win.selectByNumber(8) }
-    Shortcut { sequence: "9"; context: Qt.ApplicationShortcut; enabled: !win.helpVisible && !win.quitPromptVisible
+    Shortcut { sequence: "9"; context: Qt.ApplicationShortcut
+        enabled: !win.dialogVisible && !win.helpVisible
         onActivated: win.selectByNumber(9) }
 
     // ---- Window ----------------------------------------------------------
@@ -462,8 +761,8 @@ ApplicationWindow {
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 22
-            spacing: 16
+            anchors.margins: 20
+            spacing: 12
 
             RowLayout {
                 Layout.fillWidth: true
@@ -479,7 +778,7 @@ ApplicationWindow {
                     }
                     Text {
                         text: monitors.count > 1
-                              ? qsTr("Drag a display until its edge meets another; Hyprland then lets the pointer cross.")
+                              ? qsTr("Drag displays edge to edge, set scaling, then save it as a profile.")
                               : qsTr("Connect a second display to arrange it next to this one.")
                         color: win.muted
                         font.pixelSize: 12
@@ -489,13 +788,6 @@ ApplicationWindow {
                 }
 
                 Item { Layout.fillWidth: true }
-
-                Text {
-                    text: qsTr("%n displays", "", monitors.count)
-                    color: win.faint
-                    font.pixelSize: 11
-                    Layout.rightMargin: 6
-                }
 
                 ActionButton {
                     label: qsTr("Revert")
@@ -510,8 +802,59 @@ ApplicationWindow {
                 }
             }
 
-            Rectangle {
-                id: canvas
+            // ---- Profiles ------------------------------------------------
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Text {
+                    text: qsTr("PROFILES")
+                    color: win.faint
+                    font.pixelSize: 9
+                    font.letterSpacing: 1.3
+                    font.weight: Font.DemiBold
+                    Layout.rightMargin: 2
+                }
+
+                Repeater {
+                    model: backend.profiles
+
+                    delegate: ProfileChip {
+                        profileName: modelData.name
+                        summary: win.profileSummary(modelData)
+                        active: backend.activeProfile === modelData.name
+                        onActivated: win.requestProfile(modelData.name)
+                        onRemoveRequested: win.requestDelete(modelData.name)
+                    }
+                }
+
+                Text {
+                    visible: backend.profiles.length === 0
+                    text: qsTr("No profiles yet — set up the screens and save one.")
+                    color: win.faint
+                    font.pixelSize: 11
+                }
+
+                Item { Layout.fillWidth: true }
+
+                ActionButton {
+                    compact: true
+                    label: qsTr("Save profile")
+                    enabled: monitors.count > 0
+                    onClicked: win.openSaveDialog()
+                }
+            }
+
+            // ---- Canvas and inspector ------------------------------------
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 12
+
+                Rectangle {
+                    id: canvas
                 objectName: "canvas"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -524,7 +867,6 @@ ApplicationWindow {
                 onWidthChanged: if (width > 0) win.recalcView()
                 onHeightChanged: if (height > 0) win.recalcView()
 
-                // Dot grid, drawn once per size change.
                 Canvas {
                     id: grid
                     anchors.fill: parent
@@ -552,6 +894,7 @@ ApplicationWindow {
 
                 Repeater {
                     model: monitors
+
                     delegate: MonitorCard {
                         name: model.name
                         modelName: model.modelName
@@ -573,7 +916,6 @@ ApplicationWindow {
                     }
                 }
 
-                // Alignment guides while dragging.
                 Rectangle {
                     visible: win.guideXVisible
                     x: win.viewX + win.guideX * win.zoom
@@ -595,7 +937,6 @@ ApplicationWindow {
                     z: 12
                 }
 
-                // The one thing that stops the pointer from crossing: a gap.
                 Rectangle {
                     visible: monitors.count > 1 && !win.touching
                     anchors.top: parent.top
@@ -614,7 +955,9 @@ ApplicationWindow {
                         anchors.centerIn: parent
                         spacing: 7
                         Rectangle {
-                            width: 5; height: 5; radius: 2.5
+                            width: 5
+                            height: 5
+                            radius: 2.5
                             color: "#d6a45c"
                             anchors.verticalCenter: parent.verticalCenter
                         }
@@ -673,6 +1016,219 @@ ApplicationWindow {
                     onExited: win.hoverName = ""
                 }
             }
+
+                // ---- Selected display ------------------------------------
+
+                Rectangle {
+                    id: inspector
+                    visible: monitors.count > 0 && win.selectedDisplay !== null
+                    Layout.preferredWidth: 262
+                    Layout.fillHeight: true
+                    radius: theme.radius
+                    color: "#101215"
+                    border.width: 1
+                    border.color: win.hairline
+
+                    Flickable {
+                        anchors.fill: parent
+                        anchors.margins: 14
+                        contentHeight: inspectorColumn.implicitHeight
+                        contentWidth: width
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+
+                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                        ColumnLayout {
+                            id: inspectorColumn
+                            width: parent.width
+                            spacing: 7
+
+                            Text {
+                                text: win.selectedDisplay ? win.selectedDisplay.name : ""
+                                color: win.ink
+                                font.pixelSize: 15
+                                font.weight: Font.DemiBold
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: win.selectedDisplay
+                                      ? (win.selectedDisplay.modelName.length > 0
+                                         ? win.selectedDisplay.modelName
+                                         : win.selectedDisplay.make)
+                                      : ""
+                                color: win.faint
+                                font.pixelSize: 10
+                                elide: Text.ElideRight
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.topMargin: 3
+                                Layout.bottomMargin: 2
+                                height: 1
+                                color: win.hairline
+                            }
+
+                            Text {
+                                text: qsTr("Resolution")
+                                color: win.faint
+                                font.pixelSize: 10
+                            }
+                            Picker {
+                                Layout.fillWidth: true
+                                options: win.selectedDisplay ? win.modeOptions(win.selectedName) : []
+                                currentIndex: win.selectedDisplay
+                                              ? win.indexOfMode(win.modesFor(win.selectedName),
+                                                                win.selectedDisplay.mode)
+                                              : -1
+                                onPicked: function(option) { win.setModeForSelected(option) }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+
+                                    Text {
+                                        text: qsTr("Scale")
+                                        color: win.faint
+                                        font.pixelSize: 10
+                                    }
+                                    Picker {
+                                        Layout.fillWidth: true
+                                        options: win.selectedDisplay
+                                                 ? win.scaleOptions(win.selectedDisplay.screenScale) : []
+                                        currentIndex: win.selectedDisplay
+                                                      ? win.indexOfValue(
+                                                            win.scaleOptions(
+                                                                win.selectedDisplay.screenScale),
+                                                            win.selectedDisplay.screenScale)
+                                                      : -1
+                                        onPicked: function(option) { win.setScaleForSelected(option) }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+
+                                    Text {
+                                        text: qsTr("Rotate")
+                                        color: win.faint
+                                        font.pixelSize: 10
+                                    }
+                                    Picker {
+                                        Layout.fillWidth: true
+                                        options: win.rotationOptions()
+                                        currentIndex: win.selectedDisplay
+                                                      ? win.indexOfValue(win.rotationOptions(),
+                                                                         win.selectedDisplay.transformCode)
+                                                      : -1
+                                        onPicked: function(option) { win.setRotationForSelected(option) }
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.topMargin: 3
+                                height: 1
+                                color: win.hairline
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                Text {
+                                    text: qsTr("Brightness")
+                                    color: win.faint
+                                    font.pixelSize: 10
+                                }
+                                Item { Layout.fillWidth: true }
+                                Text {
+                                    text: win.selectedBrightness >= 0
+                                          ? Math.round(brightnessSlider.value) + "%"
+                                          : qsTr("Unavailable")
+                                    color: win.selectedBrightness >= 0 ? win.ink : win.faint
+                                    font.pixelSize: 10
+                                }
+                            }
+                            SlimSlider {
+                                id: brightnessSlider
+                                Layout.fillWidth: true
+                                from: 0
+                                to: 100
+                                stepSize: 1
+                                enabled: win.selectedBrightness >= 0
+                                onMoved: {
+                                    var index = win.findIndex(win.selectedName)
+                                    if (index < 0)
+                                        return
+                                    var percent = Math.round(value)
+                                    monitors.setProperty(index, "brightness", percent)
+                                    win.revision = win.revision + 1
+                                    backend.setBrightness(win.selectedName, percent)
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.topMargin: 2
+                                spacing: 6
+
+                                Text {
+                                    text: qsTr("Warmth")
+                                    color: win.faint
+                                    font.pixelSize: 10
+                                }
+                                Item { Layout.fillWidth: true }
+                                Text {
+                                    text: backend.temperature >= 6500
+                                          ? qsTr("Off")
+                                          : backend.temperature + " K"
+                                    color: win.ink
+                                    font.pixelSize: 10
+                                }
+                            }
+                            SlimSlider {
+                                id: warmthSlider
+                                Layout.fillWidth: true
+                                from: 0
+                                to: 100
+                                stepSize: 1
+                                onMoved: backend.setTemperature(Math.round(6500 - value * 40))
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: qsTr("Warmth applies to all displays")
+                                color: win.faint
+                                font.pixelSize: 9
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+                    }
+
+                    Binding {
+                        target: brightnessSlider
+                        property: "value"
+                        value: win.selectedBrightness >= 0 ? win.selectedBrightness : 0
+                        when: !brightnessSlider.pressed
+                    }
+                    Binding {
+                        target: warmthSlider
+                        property: "value"
+                        value: win.warmthPercent
+                        when: !warmthSlider.pressed
+                    }
+                }
+            }
+
+            // ---- Footer --------------------------------------------------
 
             RowLayout {
                 Layout.fillWidth: true
@@ -739,7 +1295,7 @@ ApplicationWindow {
                 }
 
                 Text {
-                    visible: win.readoutText !== "" && win.width > 860
+                    visible: win.readoutText !== "" && win.width > 900
                     text: win.readoutText
                     color: win.faint
                     font.pixelSize: 11
@@ -762,70 +1318,205 @@ ApplicationWindow {
         }
     }
 
+    // ---- Overlays --------------------------------------------------------
+
     HelpOverlay {
         shown: win.helpVisible
         onClosed: win.helpVisible = false
     }
 
-    // ---- Quit with unapplied changes ------------------------------------
+    ModalFrame {
+        shown: win.saveDialogVisible
+        preferredWidth: 440
+        onDismissed: win.saveDialogVisible = false
 
-    Item {
-        anchors.fill: parent
-        z: 120
-        visible: win.quitPromptVisible
-
-        Rectangle {
-            anchors.fill: parent
-            color: "#000000"
-            opacity: 0.55
+        Text {
+            text: qsTr("Save profile")
+            color: win.ink
+            font.pixelSize: 17
+            font.weight: Font.DemiBold
         }
-        MouseArea { anchors.fill: parent }
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("Saves the position, mode, scaling, brightness and warmth of every display.")
+            color: win.muted
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+        }
 
         Rectangle {
-            width: Math.min(390, parent.width - 48)
-            height: 176
-            anchors.centerIn: parent
-            radius: theme.radius
-            color: "#17191c"
+            Layout.fillWidth: true
+            height: 36
+            radius: Math.min(6, theme.radius)
+            color: "#0f1215"
             border.width: 1
-            border.color: "#2e3339"
+            border.color: saveInput.activeFocus ? theme.accent : "#2f353c"
 
-            ColumnLayout {
+            TextInput {
+                id: saveInput
                 anchors.fill: parent
-                anchors.margins: 22
-                spacing: 8
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                verticalAlignment: TextInput.AlignVCenter
+                color: win.ink
+                font.pixelSize: 13
+                selectionColor: theme.accent
+                selectedTextColor: theme.accentForeground
+                clip: true
+                focus: win.saveDialogVisible
+                onTextChanged: win.saveName = text
+                onAccepted: win.saveCurrentProfile()
 
                 Text {
-                    text: qsTr("Quit without applying?")
-                    color: win.ink
-                    font.pixelSize: 16
-                    font.weight: Font.DemiBold
-                }
-                Text {
-                    Layout.fillWidth: true
-                    text: qsTr("The displays stay where Hyprland has them now. Your new arrangement is not saved.")
-                    color: win.muted
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: saveInput.text.length === 0
+                    text: qsTr("e.g. Work, Gaming")
+                    color: win.faint
                     font.pixelSize: 12
-                    wrapMode: Text.WordWrap
                 }
-                Item { Layout.fillHeight: true }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
+            }
+        }
 
-                    Item { Layout.fillWidth: true }
-                    ActionButton {
-                        label: qsTr("Keep editing")
-                        onClicked: win.quitPromptVisible = false
-                    }
-                    ActionButton {
-                        label: qsTr("Quit")
-                        primary: true
-                        onClicked: {
-                            win.allowQuit = true
-                            Qt.quit()
-                        }
-                    }
+        Text {
+            Layout.fillWidth: true
+            visible: win.saveNameExists
+            text: qsTr("This replaces the saved profile with that name.")
+            color: "#d6a45c"
+            font.pixelSize: 10
+            wrapMode: Text.WordWrap
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            spacing: 10
+
+            Item { Layout.fillWidth: true }
+            ActionButton {
+                label: qsTr("Cancel")
+                onClicked: win.saveDialogVisible = false
+            }
+            ActionButton {
+                label: win.saveNameExists ? qsTr("Replace") : qsTr("Save")
+                primary: true
+                enabled: win.saveName.trim().length > 0
+                onClicked: win.saveCurrentProfile()
+            }
+        }
+    }
+
+    ModalFrame {
+        shown: win.deleteDialogVisible
+        preferredWidth: 400
+        onDismissed: win.deleteDialogVisible = false
+
+        Text {
+            text: qsTr("Delete profile?")
+            color: win.ink
+            font.pixelSize: 17
+            font.weight: Font.DemiBold
+        }
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("“%1” will be removed. The displays stay where they are.").arg(win.deleteTarget)
+            color: win.muted
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            spacing: 10
+
+            Item { Layout.fillWidth: true }
+            ActionButton {
+                label: qsTr("Cancel")
+                onClicked: win.deleteDialogVisible = false
+            }
+            ActionButton {
+                label: qsTr("Delete")
+                danger: true
+                onClicked: win.confirmDelete()
+            }
+        }
+    }
+
+    ModalFrame {
+        shown: win.confirmProfileVisible
+        preferredWidth: 420
+        onDismissed: {
+            win.confirmProfileVisible = false
+            win.pendingProfile = ""
+        }
+
+        Text {
+            text: qsTr("Apply “%1”?").arg(win.pendingProfile)
+            color: win.ink
+            font.pixelSize: 17
+            font.weight: Font.DemiBold
+        }
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("The displays will change to the saved arrangement, scaling and brightness. Your unapplied changes will be lost.")
+            color: win.muted
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            spacing: 10
+
+            Item { Layout.fillWidth: true }
+            ActionButton {
+                label: qsTr("Keep editing")
+                onClicked: {
+                    win.confirmProfileVisible = false
+                    win.pendingProfile = ""
+                }
+            }
+            ActionButton {
+                label: qsTr("Apply")
+                primary: true
+                onClicked: win.doApplyProfile(win.pendingProfile)
+            }
+        }
+    }
+
+    ModalFrame {
+        shown: win.quitPromptVisible
+        preferredWidth: 400
+        onDismissed: win.quitPromptVisible = false
+
+        Text {
+            text: qsTr("Quit without applying?")
+            color: win.ink
+            font.pixelSize: 17
+            font.weight: Font.DemiBold
+        }
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("The displays stay where Hyprland has them now. Your new arrangement is not saved.")
+            color: win.muted
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            spacing: 10
+
+            Item { Layout.fillWidth: true }
+            ActionButton {
+                label: qsTr("Keep editing")
+                onClicked: win.quitPromptVisible = false
+            }
+            ActionButton {
+                label: qsTr("Quit")
+                primary: true
+                onClicked: {
+                    win.allowQuit = true
+                    Qt.quit()
                 }
             }
         }

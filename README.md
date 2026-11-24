@@ -1,11 +1,13 @@
 # Arrange
 
-![Two displays arranged edge to edge in Arrange](screenshot.png)
+![Arrange with two displays and saved profiles](screenshot.png)
 
-Place Hyprland displays the way they sit on your desk. Drag the rectangles until
-their edges meet, press <kbd>Space</kbd>, and the pointer can walk from one
-screen to the other. The arrangement is applied live and written to
-`~/.config/hypr/monitors.lua`, so it survives a reboot.
+Place Hyprland displays the way they sit on your desk, set their mode and scaling,
+then save the whole setup as a named profile — one for work, one for gaming, as
+many as you like. Brightness and night-light warmth are part of the profile too.
+
+Arranging saves to `~/.config/hypr/monitors.lua`, so the layout survives a reboot.
+Profiles live in `~/.config/arrange/profiles.json`.
 
 Hyprland positions displays in **logical** pixels. A 4K panel at 2× scale is
 1920 pixels wide in the layout, not 3840, so a layout can look right in a config
@@ -13,10 +15,49 @@ file while leaving a gap the pointer can never cross. Arrange works in the same
 coordinates Hyprland does, draws the displays to scale, snaps their edges
 together, and says so when two screens do not touch.
 
-## Use
+## Profiles
 
-Drag a display, or select one and nudge it with the keyboard. Press Apply when
-the arrangement is what you want.
+A profile stores, for every display:
+
+- position and rotation
+- resolution and refresh rate
+- scale (1×, 1.25×, 1.6×, 2×, …)
+- DDC brightness (per display)
+- warmth (one night-light temperature for all displays)
+
+To make one:
+
+1. Select a display on the canvas and pick its resolution, scale and rotation in
+   the panel on the right. Drag the displays edge to edge. Press <kbd>Space</kbd>
+   to apply the arrangement.
+2. Set brightness with the slider. Adjust warmth if you want a warmer screen.
+   Both take effect immediately.
+3. Press **Save profile** (or <kbd>Ctrl</kbd>+<kbd>S</kbd>), type a name such as
+   `Work` or `Gaming`, and save.
+
+Click a profile chip to switch to it. If there are unapplied changes, Arrange
+asks first. The chip with the dot is the profile the live layout currently
+matches. Saving under an existing name replaces that profile; delete a profile
+with the × that appears when hovering its chip.
+
+Profiles with a display that is not connected still apply to the displays that
+are there, and the status line names the missing one.
+
+## Brightness and warmth
+
+**Brightness** is written to the monitor itself over DDC/CI with `ddcutil`, so
+each display keeps its own level — and most monitors remember it across power
+cycles. If a display does not answer DDC, its slider says *Unavailable* and the
+rest of the profile still applies.
+
+**Warmth** is Hyprland's night light through `hyprsunset`, which tints every
+output at once. Moving the slider starts `hyprsunset` if it is not running, then
+sets the temperature (6500 K is off / identity, 2500 K is very warm). Profiles
+store the temperature. After a reboot, Hyprland's monitor layout is restored by
+`monitors.lua`, and brightness is kept by the monitor; warmth needs the profile
+applied again (or `hyprsunset` started at login with Omarchy's night-light).
+
+## Keys
 
 | Key | Action |
 | --- | --- |
@@ -24,19 +65,20 @@ the arrangement is what you want.
 | Arrows | Nudge the selected display by 1 px |
 | Shift + arrows | Nudge by 10 px |
 | 1 – 9 | Select a display |
+| Ctrl + S | Save the current setup as a profile |
 | Space | Apply the layout |
 | R | Revert to the live layout |
-| Escape | Cancel a drag, close help |
-| ? | Show or hide the keyboard help |
+| Escape | Cancel a drag, close a dialog |
+| ? | Show or hide help |
 | Q | Quit (asks first if changes are unapplied) |
 
-The footer shows the selected display's live position in logical pixels, which
-is handy for matching a layout exactly. A warning appears while no two displays
-touch, because that is the state in which the pointer cannot cross.
+The footer shows the selected display's live position in logical pixels. A
+warning appears while no two displays touch, because that is the state in which
+the pointer cannot cross.
 
 ## Install
 
-On Omarchy, install it into your own `~/.local` without root:
+On Omarchy, install into your own `~/.local` without root:
 
 ```sh
 ./bin/install-local
@@ -50,30 +92,35 @@ Or build the Arch package and install it system-wide:
 
 After either, Arrange is in the app launcher (`Super + Space`).
 
+`ddcutil` provides brightness, `hyprsunset` provides warmth. Both are in
+Omarchy; the package lists them as optional dependencies, and the app says so
+when one is missing.
+
 ## Build and test
 
 ```sh
 ./bin/build          # qmake6 + make -> build/arrange
-./bin/test           # backend, theme and translator tests, offscreen
+./bin/test           # backend, profiles, DDC, theme and translator tests, offscreen
 ```
 
 `arrange --print` (or `--json`) prints the current displays as JSON without
 opening a window. It exits 1 with a message on stderr when Hyprland cannot be
-reached, which makes it useful from scripts.
+reached.
 
 ## What it changes
 
-Apply moves the displays with `hyprctl eval`, the runtime API Hyprland 0.56+
-uses with its Lua config. It then edits `~/.config/hypr/monitors.lua` (or
-`monitors.conf` on an older, non-Lua setup) in place:
+Applying a layout moves the displays with `hyprctl eval`, the runtime API
+Hyprland 0.56+ uses with its Lua config. It then edits
+`~/.config/hypr/monitors.lua` (or `monitors.conf` on an older, non-Lua setup) in
+place:
 
 - Only a marked block at the end of the file is added or replaced. Your
   comments and rules above it are left alone; the block overrides them.
 - Before the first write of a run, the config is copied to
   `monitors.lua.bak.<epoch>`, the same backup style Omarchy uses when it edits
   a config.
-- Each entry keeps that display's current mode, scale and rotation and only
-  changes its position.
+- Each entry keeps the display's mode, scale, rotation and position from the
+  profile or the editor.
 - If no monitors config exists, the layout applies for this session and the app
   says it could not save. It never creates a config from nothing or touches
   Omarchy's own files.
@@ -81,12 +128,39 @@ uses with its Lua config. It then edits `~/.config/hypr/monitors.lua` (or
 To undo everything, delete the `-- >>> arrange` … `-- <<< arrange <<<` block (or
 restore the newest `.bak.*` file) and run `hyprctl reload`.
 
+Profiles are plain JSON:
+
+```json
+{
+  "version": 1,
+  "profiles": [
+    {
+      "name": "Work",
+      "temperature": 5600,
+      "displays": [
+        { "name": "DP-1", "x": 0, "y": 0, "mode": "2560x1440@60.00",
+          "scale": 1, "transform": 0, "brightness": 45 },
+        { "name": "HDMI-A-1", "x": 2560, "y": -240, "mode": "1920x1080@60.00",
+          "scale": 1, "transform": 1, "brightness": 70 }
+      ]
+    }
+  ]
+}
+```
+
+The last warmth set by the app is remembered in `~/.config/arrange/warmth`, so
+the slider reflects what Arrange applied the next time it opens. Saving a
+profile also keeps a `profiles.json.bak.<epoch>` copy before the first change of
+a run.
+
 ## Limits
 
-- Hyprland only. It reads displays with `hyprctl monitors all -j` and applies
-  them with `hyprctl eval`.
-- It arranges positions. Resolution, refresh rate, scale and rotation stay as
-  they are; use Omarchy's monitor panel or `monitors.lua` for those.
+- Hyprland only. Displays are read with `hyprctl monitors all -j` and applied
+  with `hyprctl eval`.
+- Brightness needs DDC/CI and permission to the i2c bus (`ddcutil detect`
+  should list the displays). Unsupported displays show *Unavailable*.
+- Warmth is one temperature for every display, because `hyprsunset` works that
+  way. Brightness is per display.
 - Mirrored and disabled outputs are not arranged. Hotplugged displays show up
   while the window is open.
 - English is the only shipped catalog; every string is `qsTr()`, so adding

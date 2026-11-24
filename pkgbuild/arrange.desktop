@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Arrange
-Comment=Place displays edge to edge
-Comment[da]=Placer skærme kant mod kant
+Comment=Place displays edge to edge and switch profiles
+Comment[da]=Placer skærme kant mod kant og skift profiler
 Exec=arrange
 Icon=arrange
 Terminal=false

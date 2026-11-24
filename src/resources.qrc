@@ -5,6 +5,10 @@
         <file alias="MonitorCard.qml">MonitorCard.qml</file>
         <file alias="ActionButton.qml">ActionButton.qml</file>
         <file alias="HelpOverlay.qml">HelpOverlay.qml</file>
+        <file alias="ModalFrame.qml">ModalFrame.qml</file>
+        <file alias="Picker.qml">Picker.qml</file>
+        <file alias="ProfileChip.qml">ProfileChip.qml</file>
+        <file alias="SlimSlider.qml">SlimSlider.qml</file>
         <file alias="i18n/en.json">i18n/en.json</file>
     </qresource>
 </RCC>
