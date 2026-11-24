@@ -1,0 +1,21 @@
+#!/bin/sh
+# Install into the user's own ~/.local without a package manager. Useful for
+# trying the app now; `bin/install` is the proper Omarchy package install.
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+"$ROOT/bin/build"
+
+install -Dm755 "$ROOT/build/arrange" "$HOME/.local/bin/arrange"
+install -Dm644 "$ROOT/pkgbuild/arrange.desktop" "$HOME/.local/share/applications/arrange.desktop"
+install -Dm644 "$ROOT/pkgbuild/arrange.svg" \
+    "$HOME/.local/share/icons/hicolor/scalable/apps/arrange.svg"
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
+fi
+
+echo "Installed $HOME/.local/bin/arrange"

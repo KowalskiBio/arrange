@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Arrange
+Comment=Place displays edge to edge
+Comment[da]=Placer skærme kant mod kant
+Exec=arrange
+Icon=arrange
+Terminal=false
+Categories=Settings;
+Keywords=display;monitor;screen;arrange;hyprland;layout;
+StartupWMClass=arrange

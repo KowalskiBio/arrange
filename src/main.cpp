@@ -1,0 +1,75 @@
+// arrange — place Hyprland displays where they sit on the desk.
+
+#include <QGuiApplication>
+#include <QIcon>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickStyle>
+#include <QStandardPaths>
+#include <QTextStream>
+#include <QUrl>
+
+#include "backend.h"
+#include "theme.h"
+#include "translator.h"
+
+int main(int argc, char *argv[])
+{
+    bool print = false;
+    for (int i = 1; i < argc; ++i) {
+        const QString argument = QString::fromLocal8Bit(argv[i]);
+        if (argument == "--print" || argument == "--json")
+            print = true;
+    }
+
+    // The text command needs no display, and must not try to open one.
+    if (print)
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+
+    QGuiApplication app(argc, argv);
+    app.setApplicationName("arrange");
+    app.setApplicationVersion("0.1.0");
+
+    // Matches the window to arrange.desktop, so the compositor (Wayland app_id)
+    // and the launcher pick up the installed icon.
+    app.setDesktopFileName("arrange");
+    app.setWindowIcon(QIcon::fromTheme("arrange"));
+
+    const QString fixture = qEnvironmentVariable("ARRANGE_MONITORS");
+    const bool dryRun = qEnvironmentVariableIsSet("ARRANGE_DRY_RUN");
+    Backend backend(QStandardPaths::findExecutable("hyprctl"),
+                    QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/hypr",
+                    fixture, dryRun);
+    backend.refresh();
+
+    if (print) {
+        if (!backend.error().isEmpty()) {
+            QTextStream(stderr) << backend.error() << '\n';
+            return 1;
+        }
+        QTextStream(stdout)
+            << QJsonDocument(QJsonArray::fromVariantList(backend.displays())).toJson(QJsonDocument::Compact)
+            << '\n';
+        return 0;
+    }
+
+    QQuickStyle::setStyle("Material");
+
+    Translator translator;
+    app.installTranslator(&translator);
+
+    Theme theme;
+
+    QQmlApplicationEngine engine;
+    QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
+    engine.rootContext()->setContextProperty("translator", &translator);
+    engine.rootContext()->setContextProperty("theme", &theme);
+    engine.rootContext()->setContextProperty("backend", &backend);
+    engine.load(QUrl("qrc:/Main.qml"));
+    if (engine.rootObjects().isEmpty())
+        return 1;
+
+    return app.exec();
+}
