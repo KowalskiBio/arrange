@@ -550,8 +550,6 @@ ApplicationWindow {
     }
 
     function requestProfile(name) {
-        if (name === backend.activeProfile && !dirty)
-            return
         if (dirty) {
             pendingProfile = name
             confirmProfileVisible = true
