@@ -423,6 +423,10 @@ QVariantList Backend::normaliseLayout(const QVariantList &layout) const
         if (brightness < 0 && live.value("brightness", -1).toInt() >= 0)
             brightness = live.value("brightness").toInt();
         display.insert("brightness", qBound(-1, brightness, 100));
+        // A wallpaper recipe rides along unchanged; the Wallpapers class owns
+        // rendering and applying it.
+        if (input.contains("wallpaper"))
+            display.insert("wallpaper", input.value("wallpaper"));
         result.append(display);
     }
     return result;
@@ -867,6 +871,8 @@ void Backend::loadProfiles()
             entry.insert("scale", display.value("scale").toDouble(1.0));
             entry.insert("transform", display.value("transform").toInt());
             entry.insert("brightness", display.value("brightness").toInt(-1));
+            if (display.contains("wallpaper"))
+                entry.insert("wallpaper", display.value("wallpaper").toObject().toVariantMap());
             displays.append(entry);
         }
 

@@ -14,6 +14,7 @@
 #include "backend.h"
 #include "theme.h"
 #include "translator.h"
+#include "wallpapers.h"
 
 int main(int argc, char *argv[])
 {
@@ -49,6 +50,23 @@ int main(int argc, char *argv[])
     Backend backend(options);
     backend.refresh();
 
+    Wallpapers::Options wallpaperOptions;
+    wallpaperOptions.mapPath = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
+                               + "/omarchy/monitor-backgrounds.json";
+    wallpaperOptions.foldersPath = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
+                                   + "/arrange/wallpaper-folders.json";
+    wallpaperOptions.recipesPath = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
+                                   + "/arrange/wallpapers.json";
+    wallpaperOptions.cacheDirectory = QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
+                                      + "/backgrounds";
+    wallpaperOptions.themeBackgrounds = QStandardPaths::writableLocation(
+                                            QStandardPaths::GenericStateLocation)
+                                        + "/omarchy/current/theme/backgrounds";
+    wallpaperOptions.picturesDirectory = QStandardPaths::writableLocation(
+                                             QStandardPaths::PicturesLocation) + "/Wallpapers";
+    wallpaperOptions.dryRun = dryRun;
+    Wallpapers wallpapers(wallpaperOptions);
+
     if (print) {
         if (!backend.error().isEmpty()) {
             QTextStream(stderr) << backend.error() << '\n';
@@ -72,6 +90,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
+    engine.rootContext()->setContextProperty("wallpapers", &wallpapers);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;

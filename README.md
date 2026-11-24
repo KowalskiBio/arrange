@@ -201,6 +201,12 @@ a run.
   should list the displays). Unsupported displays show *Unavailable*.
 - Warmth is one temperature for every display, because `hyprsunset` works that
   way. Brightness is per display.
+- Wallpapers are per display. Arrange writes the rendered file and updates
+  `~/.config/omarchy/monitor-backgrounds.json`, which the Omarchy shell
+  watches — so what the cards show is what the screens show. A trim keeps a
+  region of the picture, Fill/Fit/Stretch and a zoom decide how it covers the
+  display, and the rotation either follows the display's own rotation or is
+  picked by hand. Profiles carry the wallpaper recipe along with the layout.
 - Mirrored and disabled outputs are not arranged. Hotplugged displays show up
   while the window is open.
 - The top-bar widget is a user-level Omarchy shell plugin, so `bin/install` (the

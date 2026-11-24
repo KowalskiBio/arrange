@@ -9,6 +9,7 @@ Item {
     property string name: ""
     property string modelName: ""
     property string make: ""
+    property string wallpaperPath: ""
     property real logicalW: 1920
     property real logicalH: 1080
     property real pixelW: 1920
@@ -58,6 +59,26 @@ Item {
         gradient: Gradient {
             GradientStop { position: 0.0; color: "#252b32" }
             GradientStop { position: 1.0; color: "#111417" }
+        }
+
+        // This display's own wallpaper, dimmed so the labels stay readable.
+        // The picture is the rendered file the desktop actually shows.
+        Image {
+            anchors.fill: parent
+            visible: card.wallpaperPath.length > 0
+            source: card.wallpaperPath.length > 0 ? "file://" + card.wallpaperPath : ""
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            cache: true
+            opacity: 0.9
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            visible: card.wallpaperPath.length > 0
+            radius: screen.radius
+            color: "#0c0d0f"
+            opacity: 0.42
         }
 
         // A tint of the desktop accent so the screens feel part of the theme.

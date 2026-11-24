@@ -49,6 +49,8 @@ ApplicationWindow {
     property string saveName: ""
     property string deleteTarget: ""
     property string pendingProfile: ""
+    property string wallpaperNote: ""
+    property var wallpaperSpec: null // the recipe last sent to be rendered
 
     readonly property bool dialogVisible: saveDialogVisible || deleteDialogVisible
                                           || confirmProfileVisible || quitPromptVisible
@@ -104,6 +106,7 @@ ApplicationWindow {
         monitors.clear()
         for (var i = 0; i < list.length; ++i) {
             var display = list[i]
+            var recipe = wallpapers.recipeFor(display.name)
             monitors.append({
                 name: display.name,
                 modelName: display.modelName,
@@ -129,7 +132,16 @@ ApplicationWindow {
                 baseRefresh: display.refresh,
                 baseMode: display.mode,
                 baseScale: display.scale,
-                baseTransform: display.transform
+                baseTransform: display.transform,
+                wallpaper: wallpapers.currentFor(display.name) || "",
+                wpSource: recipe.source || "",
+                wpCropX: recipe.cropX !== undefined ? recipe.cropX : 0,
+                wpCropY: recipe.cropY !== undefined ? recipe.cropY : 0,
+                wpCropW: recipe.cropW !== undefined ? recipe.cropW : 1,
+                wpCropH: recipe.cropH !== undefined ? recipe.cropH : 1,
+                wpFit: recipe.fit || "fill",
+                wpZoom: recipe.zoom !== undefined ? recipe.zoom : 1,
+                wpRotate: recipe.rotate !== undefined ? recipe.rotate : -1
             })
         }
 
@@ -557,7 +569,7 @@ ApplicationWindow {
         var layout = []
         for (var i = 0; i < monitors.count; ++i) {
             var display = monitors.get(i)
-            layout.push({
+            var entry = {
                 "name": display.name,
                 "x": display.logicalX,
                 "y": display.logicalY,
@@ -565,7 +577,17 @@ ApplicationWindow {
                 "scale": display.screenScale,
                 "transform": display.transformCode,
                 "brightness": display.brightness
-            })
+            }
+            if (display.wpSource.length > 0) {
+                entry.wallpaper = {
+                    "source": display.wpSource,
+                    "cropX": display.wpCropX, "cropY": display.wpCropY,
+                    "cropW": display.wpCropW, "cropH": display.wpCropH,
+                    "fit": display.wpFit, "zoom": display.wpZoom,
+                    "rotate": display.wpRotate
+                }
+            }
+            layout.push(entry)
         }
         return layout
     }
@@ -607,7 +629,34 @@ ApplicationWindow {
     function doApplyProfile(name) {
         confirmProfileVisible = false
         pendingProfile = ""
-        backend.applyProfile(name)
+        if (!backend.applyProfile(name))
+            return
+        // A profile also carries each display's wallpaper recipe; render and
+        // apply those that name a display that is still connected.
+        var profiles = backend.profiles
+        for (var i = 0; i < profiles.length; ++i) {
+            if (profiles[i].name !== name)
+                continue
+            var displays = profiles[i].displays || []
+            for (var j = 0; j < displays.length; ++j) {
+                var entry = displays[j]
+                var recipe = entry.wallpaper
+                if (!recipe || !recipe.source)
+                    continue
+                var live = null
+                var list = backend.displays
+                for (var k = 0; k < list.length; ++k)
+                    if (list[k].name === entry.name) { live = list[k]; break }
+                if (!live)
+                    continue
+                recipe.name = entry.name
+                recipe.transform = live.transform
+                recipe.width = live.pixelW
+                recipe.height = live.pixelH
+                wallpapers.apply(recipe)
+            }
+            break
+        }
     }
 
     function profileSummary(profile) {
@@ -680,6 +729,8 @@ ApplicationWindow {
     readonly property string statusLine: {
         if (backend.error.length > 0)
             return backend.error
+        if (wallpaperNote.length > 0)
+            return wallpaperNote
         if (dirty)
             return qsTr("Unapplied changes — Space applies them")
         if (backend.status.length > 0)
@@ -688,6 +739,7 @@ ApplicationWindow {
     }
 
     readonly property color statusDot: backend.error.length > 0 ? "#d3705f"
+                                     : wallpaperNote.length > 0 ? theme.accent
                                      : dirty ? theme.accent
                                      : backend.warning ? "#d6a45c" : "#7fa87c"
 
@@ -722,6 +774,45 @@ ApplicationWindow {
                 win.revision = win.revision + 1
             }
         }
+    }
+
+    // A finished wallpaper render lands in the model row it belongs to, so
+    // the card and the profile capture agree with the desktop.
+    Connections {
+        target: wallpapers
+
+        function onApplied(display, path, error) {
+            var index = win.findIndex(display)
+            if (index >= 0) {
+                monitors.setProperty(index, "wallpaper", path || "")
+                var recipe = wallpapers.recipeFor(display)
+                if (path.length > 0) {
+                    monitors.setProperty(index, "wpSource", recipe.source || "")
+                    monitors.setProperty(index, "wpCropX", recipe.cropX !== undefined ? recipe.cropX : 0)
+                    monitors.setProperty(index, "wpCropY", recipe.cropY !== undefined ? recipe.cropY : 0)
+                    monitors.setProperty(index, "wpCropW", recipe.cropW !== undefined ? recipe.cropW : 1)
+                    monitors.setProperty(index, "wpCropH", recipe.cropH !== undefined ? recipe.cropH : 1)
+                    monitors.setProperty(index, "wpFit", recipe.fit || "fill")
+                    monitors.setProperty(index, "wpZoom", recipe.zoom !== undefined ? recipe.zoom : 1)
+                    monitors.setProperty(index, "wpRotate", recipe.rotate !== undefined ? recipe.rotate : -1)
+                }
+            }
+            wallpaperNote = error.length > 0 ? error
+                            : path.length > 0 ? qsTr("Wallpaper applied to %1.").arg(display)
+                            : qsTr("%1 shows the theme background again.").arg(display)
+            wallpaperTimer.restart()
+        }
+
+        function onNote(message, warning) {
+            wallpaperNote = message
+            wallpaperTimer.restart()
+        }
+    }
+
+    Timer {
+        id: wallpaperTimer
+        interval: 6000
+        onTriggered: win.wallpaperNote = ""
     }
 
     Component.onCompleted: loadDisplays()
@@ -965,6 +1056,7 @@ ApplicationWindow {
                         name: model.name
                         modelName: model.modelName
                         make: model.make
+                        wallpaperPath: model.wallpaper || ""
                         logicalW: model.logicalW
                         logicalH: model.logicalH
                         pixelW: model.pixelW
@@ -1274,6 +1366,29 @@ ApplicationWindow {
                                 color: win.faint
                                 font.pixelSize: 10
                                 wrapMode: Text.WordWrap
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.topMargin: 2
+                                height: 1
+                                color: win.hairline
+                            }
+
+                            WallpaperPanel {
+                                Layout.fillWidth: true
+                                displayName: win.selectedName
+                                currentPath: win.selectedDisplay
+                                             ? (win.selectedDisplay.wallpaper || "") : ""
+                                display: win.selectedDisplay
+                                ink: win.ink
+                                muted: win.muted
+                                faint: win.faint
+                                hairline: win.hairline
+                                onStatusRequested: function(message, warning) {
+                                    win.wallpaperNote = message
+                                    wallpaperTimer.restart()
+                                }
                             }
                         }
                     }

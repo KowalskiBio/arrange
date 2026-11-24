@@ -1,5 +1,7 @@
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QPainter>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -8,6 +10,7 @@
 #include "backend.h"
 #include "theme.h"
 #include "translator.h"
+#include "wallpapers.h"
 
 namespace {
 
@@ -125,6 +128,47 @@ case "$*" in
 esac
 )";
         return writeFile(path, script, true);
+    }
+
+    Wallpapers::Options wallpaperOptions(bool dryRun = true)
+    {
+        Wallpapers::Options result;
+        result.mapPath = directory.filePath("monitor-backgrounds.json");
+        result.foldersPath = directory.filePath("wallpaper-folders.json");
+        result.recipesPath = directory.filePath("wallpapers.json");
+        result.cacheDirectory = directory.filePath("cache/backgrounds");
+        result.themeBackgrounds = directory.filePath("theme-backgrounds");
+        result.picturesDirectory = directory.filePath("Pictures/Wallpapers");
+        result.dryRun = dryRun;
+        return result;
+    }
+
+    // Red, green and blue thirds across a 200x100 picture, so a fill, a trim
+    // and a zoom each land on a different color.
+    QImage testSource()
+    {
+        QImage image(200, 100, QImage::Format_RGB32);
+        QPainter painter(&image);
+        painter.fillRect(0, 0, 67, 100, Qt::red);
+        painter.fillRect(67, 0, 66, 100, Qt::green);
+        painter.fillRect(133, 0, 67, 100, Qt::blue);
+        painter.end();
+        return image;
+    }
+
+    QString writeSource(const QImage &image)
+    {
+        const QString path = directory.filePath("source.png");
+        image.save(path);
+        return path;
+    }
+
+    QVariantMap wallpaperSpec(const QString &source)
+    {
+        return QVariantMap{{"name", "DP-1"}, {"source", source},
+                           {"cropX", 0.0}, {"cropY", 0.0}, {"cropW", 1.0}, {"cropH", 1.0},
+                           {"fit", "fill"}, {"zoom", 1.0}, {"rotation", -1},
+                           {"transform", 0}, {"width", 100}, {"height", 50}};
     }
 
 private slots:
@@ -516,6 +560,179 @@ private slots:
         QCOMPARE(translator.translate("Main", "Save"), QString("Salvar"));
         QCOMPARE(translator.translate("Main", "Open"), QString("Abrir"));
         QVERIFY(translator.translate("Main", "Quit").isNull());
+    }
+
+    // ---- Wallpapers ----------------------------------------------------------
+
+    void rendersTrimFitZoomAndRotation()
+    {
+        const QImage source = testSource();
+
+        // Fill covers the square target with the middle of the picture.
+        const QImage fill = Wallpapers::render(source, QRectF(0, 0, 1, 1), "fill", 1.0, 0, {100, 100});
+        QCOMPARE(fill.size(), QSize(100, 100));
+        QCOMPARE(fill.pixelColor(5, 50), QColor(Qt::red));
+        QCOMPARE(fill.pixelColor(95, 50), QColor(Qt::blue));
+
+        // A trim keeps only the left red third.
+        const QImage trimmed = Wallpapers::render(source, QRectF(0, 0, 0.3, 1), "fill", 1.0, 0, {50, 50});
+        QCOMPARE(trimmed.pixelColor(10, 25), QColor(Qt::red));
+        QCOMPARE(trimmed.pixelColor(45, 25), QColor(Qt::red));
+
+        // Fit keeps everything and pads the remainder black.
+        const QImage fit = Wallpapers::render(source, QRectF(0, 0, 1, 1), "fit", 1.0, 0, {100, 100});
+        QCOMPARE(fit.pixelColor(2, 2), QColor(Qt::black));
+        QCOMPARE(fit.pixelColor(50, 50), QColor(Qt::green));
+
+        // Stretch fills every pixel, distorting where the shapes disagree.
+        const QImage stretched = Wallpapers::render(source, QRectF(0, 0, 1, 1), "stretch", 1.0, 0, {100, 100});
+        QCOMPARE(stretched.pixelColor(5, 2), QColor(Qt::red));
+        QCOMPARE(stretched.pixelColor(95, 98), QColor(Qt::blue));
+
+        // Zoom crops deeper: the left edge moves off the red third.
+        const QImage zoomed = Wallpapers::render(source, QRectF(0, 0, 1, 1), "fill", 2.0, 0, {100, 100});
+        QCOMPARE(zoomed.pixelColor(5, 50), QColor(Qt::green));
+
+        // A quarter turn swaps the long side.
+        const QImage turned = Wallpapers::render(source, QRectF(0, 0, 1, 1), "fill", 1.0, 90, {60, 40});
+        QCOMPARE(turned.size(), QSize(60, 40));
+        QVERIFY(turned.pixelColor(30, 20) != QColor(Qt::black));
+    }
+
+    void rotationFollowsTheDisplayShape()
+    {
+        QCOMPARE(Wallpapers::resolveRotation(-1, QSize(200, 100), QSize(1920, 1080)), 0);
+        QCOMPARE(Wallpapers::resolveRotation(-1, QSize(200, 100), QSize(1080, 1920)), 90);
+        QCOMPARE(Wallpapers::resolveRotation(-1, QSize(100, 200), QSize(1080, 1920)), 0);
+        QCOMPARE(Wallpapers::resolveRotation(-1, QSize(100, 200), QSize(1920, 1080)), 90);
+        // A request wins over the shape.
+        QCOMPARE(Wallpapers::resolveRotation(180, QSize(200, 100), QSize(1920, 1080)), 180);
+    }
+
+    void cacheNameFollowsTheRecipe()
+    {
+        QVariantMap spec{{"source", "/tmp/x.jpg"}, {"name", "DP-1"}, {"width", 1920}, {"height", 1080}};
+        QCOMPARE(Wallpapers::cacheName(spec), Wallpapers::cacheName(spec));
+
+        QVariantMap trimmed = spec;
+        trimmed.insert("cropW", 0.5);
+        QVERIFY(Wallpapers::cacheName(spec) != Wallpapers::cacheName(trimmed));
+
+        QVERIFY(Wallpapers::cacheName(spec).startsWith("DP-1-"));
+
+        QVariantMap ugly = spec;
+        ugly.insert("name", "DP-1 bad/name");
+        QVERIFY(!Wallpapers::cacheName(ugly).contains(' '));
+        QVERIFY(!Wallpapers::cacheName(ugly).contains('/'));
+    }
+
+    void mapRoundTripKeepsOtherDisplays()
+    {
+        const QString path = wallpaperOptions(false).mapPath;
+        QVariantMap map{{"DP-1", "/a.jpg"}, {"HDMI-A-1", "/b.jpg"}};
+        QVERIFY(Wallpapers::writeMap(path, map));
+        QCOMPARE(Wallpapers::readMap(path).value("DP-1").toString(), QString("/a.jpg"));
+
+        Wallpapers wallpapers(wallpaperOptions());
+        QSignalSpy applied(&wallpapers, &Wallpapers::applied);
+        wallpapers.clear("DP-1");
+        QCOMPARE(applied.size(), 1);
+        QVERIFY(applied.at(0).at(1).toString().isEmpty());
+
+        const QVariantMap after = Wallpapers::readMap(path);
+        QVERIFY(!after.contains("DP-1"));
+        QCOMPARE(after.value("HDMI-A-1").toString(), QString("/b.jpg"));
+    }
+
+    void scanListsPicturesOnly()
+    {
+        QDir folder(directory.filePath("pictures"));
+        folder.mkpath("sub");
+        writeFile(folder.filePath("b.png"), QByteArray());
+        writeFile(folder.filePath("a.JPG"), QByteArray());
+        writeFile(folder.filePath("note.txt"), QByteArray());
+        writeFile(folder.filePath("sub/d.webp"), QByteArray());
+
+        Wallpapers wallpapers(wallpaperOptions());
+        const QVariantList found = wallpapers.scan(folder.path());
+        QCOMPARE(found.size(), 3);
+        QCOMPARE(found.at(0).toMap().value("name").toString(), QString("a"));
+        QCOMPARE(found.at(1).toMap().value("name").toString(), QString("b"));
+        QCOMPARE(found.at(2).toMap().value("name").toString(), QString("d"));
+    }
+
+    void foldersPersistBetweenRuns()
+    {
+        QDir().mkpath(directory.filePath("extra"));
+        Wallpapers wallpapers(wallpaperOptions());
+        QVERIFY(wallpapers.folders().isEmpty()); // no theme or pictures dir here
+        wallpapers.addFolder(directory.filePath("extra"));
+        QCOMPARE(wallpapers.folders().size(), 1);
+
+        Wallpapers reopened(wallpaperOptions());
+        QCOMPARE(reopened.folders().size(), 1);
+        QCOMPARE(reopened.folders().at(0).toString(), directory.filePath("extra"));
+
+        reopened.removeFolder(directory.filePath("extra"));
+        QCOMPARE(reopened.folders().size(), 0);
+    }
+
+    void applyRendersWritesAndRecordsTheRecipe()
+    {
+        const QString source = writeSource(testSource());
+        const Wallpapers::Options options = wallpaperOptions(false);
+        Wallpapers wallpapers(options);
+        QSignalSpy applied(&wallpapers, &Wallpapers::applied);
+
+        wallpapers.apply(wallpaperSpec(source));
+        QTRY_COMPARE(applied.size(), 1);
+        QVERIFY(applied.at(0).at(2).toString().isEmpty());
+
+        const QString path = applied.at(0).at(1).toString();
+        QVERIFY(QFileInfo::exists(path));
+        QVERIFY(path.startsWith(options.cacheDirectory));
+        const QImage rendered(path);
+        QCOMPARE(rendered.size(), QSize(100, 50));
+
+        QCOMPARE(Wallpapers::readMap(options.mapPath).value("DP-1").toString(), path);
+        QCOMPARE(wallpapers.recipeFor("DP-1").value("source").toString(), source);
+
+        // The same recipe names the same file and does not rerender.
+        const qint64 before = QFileInfo(path).lastModified().toSecsSinceEpoch();
+        wallpapers.apply(wallpaperSpec(source));
+        QTRY_COMPARE(applied.size(), 2);
+        QCOMPARE(applied.at(1).at(1).toString(), path);
+        QCOMPARE(QFileInfo(path).lastModified().toSecsSinceEpoch(), before);
+    }
+
+    void dryRunLeavesTheDesktopAlone()
+    {
+        const QString source = writeSource(testSource());
+        const Wallpapers::Options options = wallpaperOptions(true);
+        Wallpapers wallpapers(options);
+        QSignalSpy applied(&wallpapers, &Wallpapers::applied);
+
+        wallpapers.apply(wallpaperSpec(source));
+        QTRY_COMPARE(applied.size(), 1);
+        QVERIFY(applied.at(0).at(2).toString().isEmpty());
+
+        // The render exists, but the map the shell watches was not written.
+        QVERIFY(QFileInfo::exists(applied.at(0).at(1).toString()));
+        QVERIFY(!QFileInfo::exists(options.mapPath));
+        QVERIFY(!QFileInfo::exists(options.recipesPath));
+    }
+
+    void aFailedSourceIsReported()
+    {
+        Wallpapers wallpapers(wallpaperOptions(false));
+        QSignalSpy applied(&wallpapers, &Wallpapers::applied);
+
+        QVariantMap spec = wallpaperSpec(directory.filePath("missing.png"));
+        wallpapers.apply(spec);
+        QTRY_COMPARE(applied.size(), 1);
+        QVERIFY(!applied.at(0).at(2).toString().isEmpty());
+        QVERIFY(applied.at(0).at(1).toString().isEmpty());
+        QVERIFY(!QFileInfo::exists(wallpaperOptions().mapPath));
     }
 };
 

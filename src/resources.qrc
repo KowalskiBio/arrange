@@ -9,6 +9,7 @@
         <file alias="Picker.qml">Picker.qml</file>
         <file alias="ProfileChip.qml">ProfileChip.qml</file>
         <file alias="SlimSlider.qml">SlimSlider.qml</file>
+        <file alias="WallpaperPanel.qml">WallpaperPanel.qml</file>
         <file alias="i18n/en.json">i18n/en.json</file>
     </qresource>
 </RCC>
