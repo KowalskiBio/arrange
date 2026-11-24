@@ -29,7 +29,7 @@ Item {
 
     Rectangle {
         id: panel
-        width: Math.min(450, overlay.width - 56)
+        width: Math.min(500, overlay.width - 56)
         height: Math.min(overlay.height - 40, content.implicitHeight + 48)
         anchors.centerIn: parent
         radius: theme.radius
@@ -42,7 +42,7 @@ Item {
         Flickable {
             id: flick
             anchors.fill: parent
-            anchors.margins: 24
+            anchors.margins: 26
             contentHeight: content.implicitHeight
             contentWidth: width
             clip: true
@@ -53,12 +53,12 @@ Item {
             ColumnLayout {
                 id: content
                 width: flick.width
-                spacing: 11
+                spacing: 10
 
                 Text {
                     text: qsTr("Keyboard and settings")
                     color: "#eff1f3"
-                    font.pixelSize: 18
+                    font.pixelSize: 22
                     font.weight: Font.DemiBold
                     Layout.bottomMargin: 2
                 }
@@ -66,59 +66,38 @@ Item {
                 Repeater {
                     model: [
                         [qsTr("Drag"), qsTr("Move a display; its edges snap to the others")],
-                        [qsTr("Arrows"), qsTr("Nudge the selected display by 1 px")],
-                        [qsTr("Shift + arrows"), qsTr("Nudge by 10 px")],
+                        [qsTr("Arrows / Shift"), qsTr("Nudge the selected display by 1 px, or 10 px")],
                         [qsTr("1 – 9"), qsTr("Select a display")],
                         [qsTr("Resolution, scale, rotate"), qsTr("Change the selected display, then apply")],
                         [qsTr("Brightness"), qsTr("DDC brightness of the selected display, applied at once")],
                         [qsTr("Warmth"), qsTr("Night-light temperature for all displays")],
-                        [qsTr("Profiles"), qsTr("Click a saved profile to apply it")],
                         [qsTr("Ctrl + S"), qsTr("Save the current setup as a profile")],
                         [qsTr("Space"), qsTr("Apply the layout")],
                         [qsTr("R"), qsTr("Revert to the live layout")],
                         [qsTr("Escape"), qsTr("Cancel a drag or close a dialog")],
-                        [qsTr("Q"), qsTr("Quit")],
-                        [qsTr("?"), qsTr("Show or hide this help")]
+                        [qsTr("Q"), qsTr("Quit")]
                     ]
 
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 18
+                        spacing: 20
 
                         Text {
                             text: modelData[0]
                             color: theme.accent
-                            font.pixelSize: 12
+                            font.pixelSize: 13
                             font.weight: Font.DemiBold
-                            Layout.preferredWidth: 140
+                            Layout.preferredWidth: 155
                             wrapMode: Text.WordWrap
                         }
                         Text {
                             text: modelData[1]
                             color: "#bcc2c8"
-                            font.pixelSize: 12
+                            font.pixelSize: 13
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
                     }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 4
-                    height: 1
-                    color: "#262b31"
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    text: qsTr("Positions are written to %1")
-                          .arg(backend.configPath.length > 0
-                               ? backend.configPath.replace(/^.*\/\.config\/(.*)$/, "~/.config/$1")
-                               : qsTr("this session only"))
-                    color: "#7f868d"
-                    font.pixelSize: 10
-                    wrapMode: Text.WordWrap
                 }
             }
         }

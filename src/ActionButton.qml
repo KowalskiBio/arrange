@@ -11,8 +11,8 @@ Rectangle {
     property bool danger: false
     signal clicked()
 
-    implicitWidth: caption.implicitWidth + (compact ? 20 : 30)
-    implicitHeight: compact ? 28 : 34
+    implicitWidth: caption.implicitWidth + (compact ? 26 : 40)
+    implicitHeight: compact ? 32 : 38
     radius: Math.min(8, theme.radius)
     color: !enabled ? "#191c20"
                     : danger ? (hover.hovered ? "#4a2a26" : "#3a2321")
@@ -30,7 +30,7 @@ Rectangle {
         color: !button.enabled ? "#5f666d"
                               : button.danger ? "#e6a79f"
                               : button.primary ? theme.accentForeground : "#e7e9eb"
-        font.pixelSize: button.compact ? 11 : 12
+        font.pixelSize: button.compact ? 12 : 13
         font.weight: Font.DemiBold
     }
 

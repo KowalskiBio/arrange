@@ -9,11 +9,11 @@ Item {
 
     property var options: []
     property int currentIndex: -1
-    property int maximumPopupHeight: 280
+    property int maximumPopupHeight: 320
     signal picked(var option)
 
     implicitWidth: 140
-    implicitHeight: 28
+    implicitHeight: 34
 
     readonly property var current: (currentIndex >= 0 && currentIndex < options.length)
                                    ? options[currentIndex] : null
@@ -31,13 +31,13 @@ Item {
 
         Text {
             anchors.left: parent.left
-            anchors.leftMargin: 10
+            anchors.leftMargin: 12
             anchors.right: chevron.left
             anchors.rightMargin: 6
             anchors.verticalCenter: parent.verticalCenter
             text: picker.current ? picker.current.text : ""
             color: picker.enabled ? "#dfe3e7" : "#6b7178"
-            font.pixelSize: 11
+            font.pixelSize: 13
             elide: Text.ElideRight
         }
 
@@ -48,7 +48,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: "▾"
             color: picker.enabled ? "#8b9299" : "#565c63"
-            font.pixelSize: 11
+            font.pixelSize: 13
         }
 
         HoverHandler { id: hover; enabled: picker.enabled }
@@ -64,7 +64,7 @@ Item {
     Popup {
         id: popup
         parent: picker
-        width: Math.max(picker.width, 220)
+        width: Math.max(picker.width, 250)
         padding: 4
         modal: false
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -88,8 +88,8 @@ Item {
                 required property int index
 
                 width: list.width
-                height: 27
-                radius: 4
+                height: 32
+                radius: 5
                 color: index === picker.currentIndex ? "#262c34"
                        : itemHover.hovered ? "#20252b" : "transparent"
 
@@ -101,7 +101,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: modelData.text
                     color: index === picker.currentIndex ? "#eef1f4" : "#c4cacf"
-                    font.pixelSize: 11
+                    font.pixelSize: 12
                     elide: Text.ElideRight
                 }
 
@@ -122,8 +122,8 @@ Item {
     function openPopup() {
         if (options.length === 0)
             return
-        popup.width = Math.max(width, 220)
-        popup.height = Math.min(maximumPopupHeight, options.length * 27 + 10)
+        popup.width = Math.max(width, 250)
+        popup.height = Math.min(maximumPopupHeight, options.length * 32 + 10)
         popup.x = Math.min(0, width - popup.width)
         const above = mapToItem(null, 0, 0).y
         popup.height = Math.min(popup.height, Math.max(70, above - 12))

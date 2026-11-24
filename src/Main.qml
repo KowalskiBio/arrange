@@ -53,7 +53,7 @@ ApplicationWindow {
     readonly property bool dialogVisible: saveDialogVisible || deleteDialogVisible
                                           || confirmProfileVisible || quitPromptVisible
 
-    readonly property int pad: Math.max(18, Math.min(54, Math.min(canvas.width, canvas.height) * 0.14))
+    readonly property int pad: Math.max(22, Math.min(72, Math.min(canvas.width, canvas.height) * 0.16))
     readonly property color ink: "#e9ebed"
     readonly property color muted: "#8f959c"
     readonly property color faint: "#60666d"
@@ -214,7 +214,7 @@ ApplicationWindow {
         var availableW = Math.max(80, canvas.width - pad * 2)
         var availableH = Math.max(80, canvas.height - pad * 2)
         var fit = Math.min(availableW / contentW, availableH / contentH)
-        zoom = Math.max(0.02, Math.min(0.8, fit))
+        zoom = Math.max(0.02, Math.min(0.8, fit * 0.78))
         viewX = (canvas.width - contentW * zoom) / 2 - minX * zoom
         viewY = (canvas.height - contentH * zoom) / 2 - minY * zoom
     }
@@ -680,6 +680,22 @@ ApplicationWindow {
 
     Component.onCompleted: loadDisplays()
 
+    // A settings window with a canvas and an inspector needs room. Hyprland's
+    // scrolling layout can hand it a column too narrow for both, so ask it to
+    // float and size the window once at startup.
+    Timer {
+        interval: 750
+        running: true
+        repeat: false
+        onTriggered: backend.floatNarrowWindow()
+    }
+    Timer {
+        interval: 1600
+        running: true
+        repeat: false
+        onTriggered: backend.floatNarrowWindow()
+    }
+
     Shortcut { sequence: "?"; context: Qt.ApplicationShortcut; enabled: !win.dialogVisible
         onActivated: win.helpVisible = !win.helpVisible }
     Shortcut { sequence: "Escape"; context: Qt.ApplicationShortcut
@@ -771,7 +787,7 @@ ApplicationWindow {
                     Text {
                         text: qsTr("Arrange displays")
                         color: win.ink
-                        font.pixelSize: 21
+                        font.pixelSize: 25
                         font.weight: Font.DemiBold
                     }
                     Text {
@@ -779,8 +795,8 @@ ApplicationWindow {
                               ? qsTr("Drag displays edge to edge, set scaling, then save it as a profile.")
                               : qsTr("Connect a second display to arrange it next to this one.")
                         color: win.muted
-                        font.pixelSize: 12
-                        Layout.maximumWidth: win.width - 330
+                        font.pixelSize: 14
+                        Layout.maximumWidth: win.width - 400
                         elide: Text.ElideRight
                     }
                 }
@@ -809,7 +825,7 @@ ApplicationWindow {
                 Text {
                     text: qsTr("PROFILES")
                     color: win.faint
-                    font.pixelSize: 9
+                    font.pixelSize: 10
                     font.letterSpacing: 1.3
                     font.weight: Font.DemiBold
                     Layout.rightMargin: 2
@@ -831,7 +847,7 @@ ApplicationWindow {
                     visible: backend.profiles.length === 0
                     text: qsTr("No profiles yet — set up the screens and save one.")
                     color: win.faint
-                    font.pixelSize: 11
+                    font.pixelSize: 12
                 }
 
                 Item { Layout.fillWidth: true }
@@ -940,8 +956,8 @@ ApplicationWindow {
                     anchors.top: parent.top
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.topMargin: 12
-                    width: hintRow.implicitWidth + 22
-                    height: 26
+                    width: hintRow.implicitWidth + 28
+                    height: 30
                     radius: Math.min(6, theme.radius)
                     color: "#221d18"
                     border.width: 1
@@ -953,16 +969,16 @@ ApplicationWindow {
                         anchors.centerIn: parent
                         spacing: 7
                         Rectangle {
-                            width: 5
-                            height: 5
-                            radius: 2.5
+                            width: 6
+                            height: 6
+                            radius: 3
                             color: "#d6a45c"
                             anchors.verticalCenter: parent.verticalCenter
                         }
                         Text {
                             text: qsTr("Displays do not touch — the pointer cannot cross yet")
                             color: "#cdbfa9"
-                            font.pixelSize: 11
+                            font.pixelSize: 12
                         }
                     }
                 }
@@ -975,7 +991,7 @@ ApplicationWindow {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: backend.error.length > 0 ? qsTr("No display list") : qsTr("No displays")
                         color: win.ink
-                        font.pixelSize: 16
+                        font.pixelSize: 19
                         font.weight: Font.DemiBold
                     }
                     Text {
@@ -984,7 +1000,7 @@ ApplicationWindow {
                               ? backend.error
                               : qsTr("Connect a display and reopen Arrange.")
                         color: win.muted
-                        font.pixelSize: 12
+                        font.pixelSize: 13
                     }
                 }
 
@@ -1020,7 +1036,7 @@ ApplicationWindow {
                 Rectangle {
                     id: inspector
                     visible: monitors.count > 0 && win.selectedDisplay !== null
-                    Layout.preferredWidth: 262
+                    Layout.preferredWidth: 300
                     Layout.fillHeight: true
                     radius: theme.radius
                     color: "#101215"
@@ -1045,7 +1061,7 @@ ApplicationWindow {
                             Text {
                                 text: win.selectedDisplay ? win.selectedDisplay.name : ""
                                 color: win.ink
-                                font.pixelSize: 15
+                                font.pixelSize: 18
                                 font.weight: Font.DemiBold
                             }
                             Text {
@@ -1056,7 +1072,7 @@ ApplicationWindow {
                                          : win.selectedDisplay.make)
                                       : ""
                                 color: win.faint
-                                font.pixelSize: 10
+                                font.pixelSize: 12
                                 elide: Text.ElideRight
                             }
 
@@ -1071,7 +1087,7 @@ ApplicationWindow {
                             Text {
                                 text: qsTr("Resolution")
                                 color: win.faint
-                                font.pixelSize: 10
+                                font.pixelSize: 12
                             }
                             Picker {
                                 Layout.fillWidth: true
@@ -1094,7 +1110,7 @@ ApplicationWindow {
                                     Text {
                                         text: qsTr("Scale")
                                         color: win.faint
-                                        font.pixelSize: 10
+                                        font.pixelSize: 12
                                     }
                                     Picker {
                                         Layout.fillWidth: true
@@ -1117,7 +1133,7 @@ ApplicationWindow {
                                     Text {
                                         text: qsTr("Rotate")
                                         color: win.faint
-                                        font.pixelSize: 10
+                                        font.pixelSize: 12
                                     }
                                     Picker {
                                         Layout.fillWidth: true
@@ -1145,7 +1161,7 @@ ApplicationWindow {
                                 Text {
                                     text: qsTr("Brightness")
                                     color: win.faint
-                                    font.pixelSize: 10
+                                    font.pixelSize: 12
                                 }
                                 Item { Layout.fillWidth: true }
                                 Text {
@@ -1153,7 +1169,7 @@ ApplicationWindow {
                                           ? Math.round(brightnessSlider.value) + "%"
                                           : qsTr("Unavailable")
                                     color: win.selectedBrightness >= 0 ? win.ink : win.faint
-                                    font.pixelSize: 10
+                                    font.pixelSize: 12
                                 }
                             }
                             SlimSlider {
@@ -1182,7 +1198,7 @@ ApplicationWindow {
                                 Text {
                                     text: qsTr("Warmth")
                                     color: win.faint
-                                    font.pixelSize: 10
+                                    font.pixelSize: 12
                                 }
                                 Item { Layout.fillWidth: true }
                                 Text {
@@ -1190,7 +1206,7 @@ ApplicationWindow {
                                           ? qsTr("Off")
                                           : backend.temperature + " K"
                                     color: win.ink
-                                    font.pixelSize: 10
+                                    font.pixelSize: 12
                                 }
                             }
                             SlimSlider {
@@ -1205,7 +1221,7 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 text: qsTr("Warmth applies to all displays")
                                 color: win.faint
-                                font.pixelSize: 9
+                                font.pixelSize: 10
                                 wrapMode: Text.WordWrap
                             }
                         }
@@ -1233,19 +1249,19 @@ ApplicationWindow {
                 spacing: 12
 
                 Rectangle {
-                    width: 30
-                    height: 18
-                    radius: 9
+                    width: 36
+                    height: 22
+                    radius: 11
                     color: win.snapEnabled ? theme.accent : "#282c31"
                     border.width: win.snapEnabled ? 0 : 1
                     border.color: "#3a4047"
 
                     Rectangle {
-                        width: 12
-                        height: 12
-                        radius: 6
-                        y: 3
-                        x: win.snapEnabled ? parent.width - width - 3 : 3
+                        width: 15
+                        height: 15
+                        radius: 7.5
+                        y: (parent.height - height) / 2
+                        x: win.snapEnabled ? parent.width - width - 3.5 : 3.5
                         color: win.snapEnabled ? theme.accentForeground : "#9aa0a6"
                         Behavior on x { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
                     }
@@ -1260,7 +1276,7 @@ ApplicationWindow {
                 Text {
                     text: qsTr("Snap to edges")
                     color: win.muted
-                    font.pixelSize: 12
+                    font.pixelSize: 13
                 }
 
                 Rectangle {
@@ -1287,7 +1303,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         text: win.statusLine
                         color: win.muted
-                        font.pixelSize: 11
+                        font.pixelSize: 12
                         elide: Text.ElideRight
                     }
                 }
@@ -1296,14 +1312,14 @@ ApplicationWindow {
                     visible: win.readoutText !== "" && win.width > 900
                     text: win.readoutText
                     color: win.faint
-                    font.pixelSize: 11
+                    font.pixelSize: 12
                     font.family: "monospace"
                 }
 
                 Text {
                     text: qsTr("? shortcuts")
                     color: win.faint
-                    font.pixelSize: 11
+                    font.pixelSize: 12
 
                     MouseArea {
                         anchors.fill: parent
@@ -1325,26 +1341,26 @@ ApplicationWindow {
 
     ModalFrame {
         shown: win.saveDialogVisible
-        preferredWidth: 440
+        preferredWidth: 480
         onDismissed: win.saveDialogVisible = false
 
         Text {
             text: qsTr("Save profile")
             color: win.ink
-            font.pixelSize: 17
+            font.pixelSize: 20
             font.weight: Font.DemiBold
         }
         Text {
             Layout.fillWidth: true
             text: qsTr("Saves the position, mode, scaling, brightness and warmth of every display.")
             color: win.muted
-            font.pixelSize: 11
+            font.pixelSize: 13
             wrapMode: Text.WordWrap
         }
 
         Rectangle {
             Layout.fillWidth: true
-            height: 36
+            height: 42
             radius: Math.min(6, theme.radius)
             color: "#0f1215"
             border.width: 1
@@ -1357,7 +1373,7 @@ ApplicationWindow {
                 anchors.rightMargin: 10
                 verticalAlignment: TextInput.AlignVCenter
                 color: win.ink
-                font.pixelSize: 13
+                font.pixelSize: 15
                 selectionColor: theme.accent
                 selectedTextColor: theme.accentForeground
                 clip: true
@@ -1370,7 +1386,7 @@ ApplicationWindow {
                     visible: saveInput.text.length === 0
                     text: qsTr("e.g. Work, Gaming")
                     color: win.faint
-                    font.pixelSize: 12
+                    font.pixelSize: 14
                 }
             }
         }
@@ -1380,7 +1396,7 @@ ApplicationWindow {
             visible: win.saveNameExists
             text: qsTr("This replaces the saved profile with that name.")
             color: "#d6a45c"
-            font.pixelSize: 10
+            font.pixelSize: 12
             wrapMode: Text.WordWrap
         }
 
@@ -1405,20 +1421,20 @@ ApplicationWindow {
 
     ModalFrame {
         shown: win.deleteDialogVisible
-        preferredWidth: 400
+        preferredWidth: 440
         onDismissed: win.deleteDialogVisible = false
 
         Text {
             text: qsTr("Delete profile?")
             color: win.ink
-            font.pixelSize: 17
+            font.pixelSize: 20
             font.weight: Font.DemiBold
         }
         Text {
             Layout.fillWidth: true
             text: qsTr("“%1” will be removed. The displays stay where they are.").arg(win.deleteTarget)
             color: win.muted
-            font.pixelSize: 11
+            font.pixelSize: 13
             wrapMode: Text.WordWrap
         }
         RowLayout {
@@ -1441,7 +1457,7 @@ ApplicationWindow {
 
     ModalFrame {
         shown: win.confirmProfileVisible
-        preferredWidth: 420
+        preferredWidth: 460
         onDismissed: {
             win.confirmProfileVisible = false
             win.pendingProfile = ""
@@ -1450,14 +1466,14 @@ ApplicationWindow {
         Text {
             text: qsTr("Apply “%1”?").arg(win.pendingProfile)
             color: win.ink
-            font.pixelSize: 17
+            font.pixelSize: 20
             font.weight: Font.DemiBold
         }
         Text {
             Layout.fillWidth: true
             text: qsTr("The displays will change to the saved arrangement, scaling and brightness. Your unapplied changes will be lost.")
             color: win.muted
-            font.pixelSize: 11
+            font.pixelSize: 13
             wrapMode: Text.WordWrap
         }
         RowLayout {
@@ -1483,20 +1499,20 @@ ApplicationWindow {
 
     ModalFrame {
         shown: win.quitPromptVisible
-        preferredWidth: 400
+        preferredWidth: 440
         onDismissed: win.quitPromptVisible = false
 
         Text {
             text: qsTr("Quit without applying?")
             color: win.ink
-            font.pixelSize: 17
+            font.pixelSize: 20
             font.weight: Font.DemiBold
         }
         Text {
             Layout.fillWidth: true
             text: qsTr("The displays stay where Hyprland has them now. Your new arrangement is not saved.")
             color: win.muted
-            font.pixelSize: 11
+            font.pixelSize: 13
             wrapMode: Text.WordWrap
         }
         RowLayout {

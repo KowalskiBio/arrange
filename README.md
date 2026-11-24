@@ -92,6 +92,10 @@ Or build the Arch package and install it system-wide:
 
 After either, Arrange is in the app launcher (`Super + Space`).
 
+Arrange is a settings window. If Hyprland tiles it into a column narrower than
+860 px, it floats itself once at 1080×720 so the canvas and the inspector both
+fit; press `Super + T` to put it back into the tiling layout if you prefer.
+
 `ddcutil` provides brightness, `hyprsunset` provides warmth. Both are in
 Omarchy; the package lists them as optional dependencies, and the app says so
 when one is missing.

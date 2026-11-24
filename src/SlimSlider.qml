@@ -5,14 +5,14 @@ import QtQuick.Controls
 Slider {
     id: slider
 
-    implicitHeight: 22
+    implicitHeight: 26
 
     background: Rectangle {
         x: 0
         y: (slider.height - 4) / 2
         width: slider.width
-        height: 4
-        radius: 2
+        height: 5
+        radius: 2.5
         color: "#272c32"
 
         Rectangle {
@@ -27,9 +27,9 @@ Slider {
     handle: Rectangle {
         x: slider.visualPosition * (slider.width - width)
         y: (slider.height - height) / 2
-        width: 14
-        height: 14
-        radius: 7
+        width: 17
+        height: 17
+        radius: 8.5
         color: slider.enabled ? theme.accent : "#4b5158"
         border.width: 2
         border.color: "#0c0d0f"

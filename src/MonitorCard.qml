@@ -37,8 +37,8 @@ Item {
     // Soft halo while this display is the one being moved or was picked.
     Rectangle {
         anchors.fill: parent
-        anchors.margins: -5
-        radius: card.corner + 5
+        anchors.margins: -6
+        radius: card.corner + 6
         color: "transparent"
         border.width: 2
         border.color: theme.accent
@@ -91,7 +91,7 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 text: card.name
                 color: "#f0f2f4"
-                font.pixelSize: Math.max(10, Math.min(17, card.width / 12))
+                font.pixelSize: Math.max(11, Math.min(19, card.width / 10))
                 font.weight: Font.DemiBold
                 elide: Text.ElideMiddle
             }
@@ -102,7 +102,7 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 text: card.modelName.length > 0 ? card.modelName : card.make
                 color: "#a9afb6"
-                font.pixelSize: 11
+                font.pixelSize: 12
                 elide: Text.ElideRight
             }
         }
@@ -115,9 +115,9 @@ Item {
             spacing: 5
 
             Rectangle {
-                width: 5
-                height: 5
-                radius: 2.5
+                width: 6
+                height: 6
+                radius: 3
                 color: theme.accent
                 anchors.verticalCenter: parent.verticalCenter
             }
@@ -125,7 +125,7 @@ Item {
                 visible: !card.compact
                 text: qsTr("Focused")
                 color: "#c0c6cc"
-                font.pixelSize: 9
+                font.pixelSize: 10
             }
         }
 
@@ -137,7 +137,7 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             text: card.detail
             color: "#9aa1a8"
-            font.pixelSize: card.compact ? 8 : 10
+            font.pixelSize: card.compact ? 9 : 11
             elide: Text.ElideRight
         }
     }

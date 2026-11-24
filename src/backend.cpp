@@ -1054,6 +1054,54 @@ void Backend::setTemperature(int kelvin)
     m_sunsetDebounce.start();
 }
 
+bool Backend::floatNarrowWindow()
+{
+    if (m_options.dryRun || m_options.hyprctl.isEmpty())
+        return false;
+
+    bool ok = false;
+    const QByteArray json = runHyprctl({"clients", "-j"}, &ok);
+    if (!ok)
+        return false;
+    const QJsonDocument document = QJsonDocument::fromJson(json);
+    if (!document.isArray())
+        return false;
+
+    bool found = false;
+    bool floating = false;
+    int width = 0;
+    for (const QJsonValue &value : document.array()) {
+        const QJsonObject client = value.toObject();
+        if (client.value("class").toString() != QLatin1String("arrange"))
+            continue;
+        found = true;
+        floating = client.value("floating").toBool();
+        const QJsonArray size = client.value("size").toArray();
+        if (!size.isEmpty())
+            width = size.at(0).toInt();
+        break;
+    }
+
+    // A tiled column narrower than this cannot hold the canvas and inspector.
+    if (!found || floating || width >= 860)
+        return false;
+
+    bool toggled = false;
+    runHyprctl({"dispatch", "hl.dsp.window.float({ window = \"class:arrange\" })"}, &toggled);
+    if (!toggled)
+        return false;
+
+    // A floating window can be sized through the compositor; Wayland ignores a
+    // client's own resize request here, so ask Hyprland for the room the
+    // interface was designed for.
+    bool resized = false;
+    runHyprctl({"dispatch",
+                "hl.dsp.window.resize({ x = 1080, y = 720, relative = false, "
+                "window = \"class:arrange\" })"},
+               &resized);
+    return true;
+}
+
 void Backend::applyTemperature()
 {
     const int target = m_temperatureTarget;
