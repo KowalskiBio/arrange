@@ -196,6 +196,11 @@ QString Wallpapers::currentFor(const QString &display) const
     return currentMap().value(display).toString();
 }
 
+QString Wallpapers::themeBackground() const
+{
+    return QFile::symLinkTarget(m_options.backgroundLink);
+}
+
 QStringList Wallpapers::imageFilter()
 {
     QStringList filters;

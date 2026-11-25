@@ -677,8 +677,20 @@ private slots:
         QCOMPARE(reopened.folders().size(), 0);
     }
 
-    void applyRendersWritesAndRecordsTheRecipe()
+    void themeBackgroundResolvesTheSymlink()
     {
+        Wallpapers::Options options = wallpaperOptions();
+        options.backgroundLink = directory.filePath("current-background");
+        QFile::link("/some/theme/wall.jpg", options.backgroundLink);
+
+        Wallpapers wallpapers(options);
+        QCOMPARE(wallpapers.themeBackground(), QString("/some/theme/wall.jpg"));
+
+        QFile::remove(options.backgroundLink);
+        QCOMPARE(wallpapers.themeBackground(), QString());
+    }
+
+    void applyRendersWritesAndRecordsTheRecipe()    {
         const QString source = writeSource(testSource());
         const Wallpapers::Options options = wallpaperOptions(false);
         Wallpapers wallpapers(options);

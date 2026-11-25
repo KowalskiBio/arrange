@@ -25,6 +25,7 @@ public:
         QString foldersPath;       // the app's saved folder list
         QString cacheDirectory;    // rendered files
         QString themeBackgrounds;  // the current Omarchy theme's backgrounds
+        QString backgroundLink;    // the Omarchy background symlink
         QString picturesDirectory; // ~/Pictures/Wallpapers
         QString recipesPath;       // the app's saved wallpaper recipes
         bool dryRun = false;
@@ -42,6 +43,9 @@ public:
     Q_INVOKABLE void chooseFolder();
     Q_INVOKABLE QVariantMap currentMap() const;
     Q_INVOKABLE QString currentFor(const QString &display) const;
+    // What the theme puts on a display with no override: the background the
+    // Omarchy symlink names, resolved.
+    Q_INVOKABLE QString themeBackground() const;
     // The recipe (source, trim, fit, rotation) a display's wallpaper came
     // from, kept across restarts so profiles can capture it verbatim.
     Q_INVOKABLE QVariantMap recipeFor(const QString &display) const;

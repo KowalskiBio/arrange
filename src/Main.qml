@@ -133,7 +133,8 @@ ApplicationWindow {
                 baseMode: display.mode,
                 baseScale: display.scale,
                 baseTransform: display.transform,
-                wallpaper: wallpapers.currentFor(display.name) || "",
+                wallpaper: wallpapers.currentFor(display.name) || wallpapers.themeBackground(),
+                wallpaperOverride: wallpapers.currentFor(display.name) || "",
                 wpSource: recipe.source || "",
                 wpCropX: recipe.cropX !== undefined ? recipe.cropX : 0,
                 wpCropY: recipe.cropY !== undefined ? recipe.cropY : 0,
@@ -784,7 +785,9 @@ ApplicationWindow {
         function onApplied(display, path, error) {
             var index = win.findIndex(display)
             if (index >= 0) {
-                monitors.setProperty(index, "wallpaper", path || "")
+                monitors.setProperty(index, "wallpaper",
+                                     path || wallpapers.themeBackground())
+                monitors.setProperty(index, "wallpaperOverride", path || "")
                 var recipe = wallpapers.recipeFor(display)
                 if (path.length > 0) {
                     monitors.setProperty(index, "wpSource", recipe.source || "")
@@ -1379,7 +1382,7 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 displayName: win.selectedName
                                 currentPath: win.selectedDisplay
-                                             ? (win.selectedDisplay.wallpaper || "") : ""
+                                             ? (win.selectedDisplay.wallpaperOverride || "") : ""
                                 display: win.selectedDisplay
                                 ink: win.ink
                                 muted: win.muted

@@ -62,6 +62,9 @@ int main(int argc, char *argv[])
     wallpaperOptions.themeBackgrounds = QStandardPaths::writableLocation(
                                             QStandardPaths::GenericStateLocation)
                                         + "/omarchy/current/theme/backgrounds";
+    wallpaperOptions.backgroundLink = QStandardPaths::writableLocation(
+                                          QStandardPaths::GenericStateLocation)
+                                      + "/omarchy/current/background";
     wallpaperOptions.picturesDirectory = QStandardPaths::writableLocation(
                                              QStandardPaths::PicturesLocation) + "/Wallpapers";
     wallpaperOptions.dryRun = dryRun;
