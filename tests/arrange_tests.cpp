@@ -632,7 +632,8 @@ private slots:
     {
         const QString path = wallpaperOptions(false).mapPath;
         QVariantMap map{{"DP-1", "/a.jpg"}, {"HDMI-A-1", "/b.jpg"}};
-        QVERIFY(Wallpapers::writeMap(path, map));
+        Wallpapers writer(wallpaperOptions(false));
+        QVERIFY(writer.writeMap(path, map));
         QCOMPARE(Wallpapers::readMap(path).value("DP-1").toString(), QString("/a.jpg"));
 
         Wallpapers wallpapers(wallpaperOptions());

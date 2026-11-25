@@ -136,9 +136,16 @@ bool Wallpapers::writeMap(const QString &path, const QVariantMap &map)
     for (auto it = map.begin(); it != map.end(); ++it)
         object.insert(it.key(), QJsonValue::fromVariant(it.value()));
 
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly)
-        || file.write(QJsonDocument(object).toJson(QJsonDocument::Indented)) < 0 || !file.commit())
+    // The shell watches this file, and its watch dies when a writer swaps the
+    // file out by rename — so write in place. A torn write only degrades to
+    // the theme background, and one backup per run covers the rest.
+    if (!m_mapBackedUp && QFileInfo::exists(path)) {
+        QFile::copy(path, path + ".bak." + QString::number(QDateTime::currentSecsSinceEpoch()));
+        m_mapBackedUp = true;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)
+        || file.write(QJsonDocument(object).toJson(QJsonDocument::Indented)) < 0)
         return false;
     return true;
 }

@@ -66,7 +66,7 @@ public:
     static int resolveRotation(int requested, const QSize &cropSize, const QSize &target);
     static QString cacheName(const QVariantMap &spec);
     static QVariantMap readMap(const QString &path);
-    static bool writeMap(const QString &path, const QVariantMap &map);
+    bool writeMap(const QString &path, const QVariantMap &map);
 
 signals:
     void busyChanged();
@@ -87,6 +87,7 @@ private:
     Options m_options;
     QVariantMap m_recipes;
     bool m_busy = false;
+    bool m_mapBackedUp = false;
     QVariantMap m_pending;
     qint64 m_generation = 0;
 };
