@@ -26,6 +26,8 @@ public:
         QString cacheDirectory;    // rendered files
         QString themeBackgrounds;  // the current Omarchy theme's backgrounds
         QString backgroundLink;    // the Omarchy background symlink
+        QString userBackgrounds;   // where the user's own wallpapers live
+        QString themeNamePath;     // the current theme's name file
         QString picturesDirectory; // ~/Pictures/Wallpapers
         QString recipesPath;       // the app's saved wallpaper recipes
         bool dryRun = false;
@@ -40,12 +42,15 @@ public:
     Q_INVOKABLE void addFolder(const QString &path);
     Q_INVOKABLE void removeFolder(const QString &path);
     // Asks xdg-desktop-portal for wallpaper files; each one is copied into
-    // the theme's backgrounds folder, so it also shows up in Omarchy's own
-    // wallpaper switcher. Copied paths arrive on wallpapersCopied.
+    // Omarchy's wallpaper folder for the current theme, so it also shows up
+    // in Omarchy's own wallpaper switcher. Copied paths arrive on
+    // wallpapersCopied.
     Q_INVOKABLE void chooseWallpapers();
-    // Copies one picture into the theme's backgrounds folder and returns the
-    // new path, empty on failure.
+    // Copies one picture into the wallpaper folder and returns the new path,
+    // empty on failure.
     Q_INVOKABLE QString importWallpaper(const QString &path);
+    // The folder the user's wallpapers are kept in, for the current theme.
+    Q_INVOKABLE QString userWallpaperFolder() const;
     Q_INVOKABLE QVariantMap currentMap() const;
     Q_INVOKABLE QString currentFor(const QString &display) const;
     // What the theme puts on a display with no override: the background the

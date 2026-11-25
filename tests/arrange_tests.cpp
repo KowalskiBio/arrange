@@ -138,6 +138,9 @@ esac
         result.recipesPath = directory.filePath("wallpapers.json");
         result.cacheDirectory = directory.filePath("cache/backgrounds");
         result.themeBackgrounds = directory.filePath("theme-backgrounds");
+        result.backgroundLink = directory.filePath("current-background");
+        result.userBackgrounds = directory.filePath("omarchy-backgrounds");
+        result.themeNamePath = directory.filePath("theme.name");
         result.picturesDirectory = directory.filePath("Pictures/Wallpapers");
         result.dryRun = dryRun;
         return result;
@@ -677,22 +680,24 @@ private slots:
         QCOMPARE(reopened.folders().size(), 0);
     }
 
-    void importingCopiesIntoTheThemeFolder()
+    void importingCopiesIntoTheWallpaperFolder()
     {
         const Wallpapers::Options options = wallpaperOptions(false);
+        writeFile(options.themeNamePath, "Aether\n");
         const QString original = writeSource(testSource());
         Wallpapers wallpapers(options);
 
-        // A pick is copied into the theme's wallpaper folder, which Omarchy's
-        // own background switcher reads.
+        // A pick is copied into the user's wallpaper folder for the current
+        // theme, which Omarchy's own background switcher reads.
         QCOMPARE(wallpapers.importWallpaper(original),
-                 options.themeBackgrounds + "/source.png");
-        QVERIFY(QFileInfo::exists(options.themeBackgrounds + "/source.png"));
+                 options.userBackgrounds + "/Aether/source.png");
+        QVERIFY(QFileInfo::exists(options.userBackgrounds + "/Aether/source.png"));
 
         // The same picture again is recognized, not duplicated.
         QCOMPARE(wallpapers.importWallpaper(original),
-                 options.themeBackgrounds + "/source.png");
-        QCOMPARE(QDir(options.themeBackgrounds).entryList(QDir::Files).size(), 1);
+                 options.userBackgrounds + "/Aether/source.png");
+        QCOMPARE(QDir(options.userBackgrounds + "/Aether")
+                     .entryList(QDir::Files).size(), 1);
 
         // A different picture under the same name gets a numbered copy.
         QImage other(60, 40, QImage::Format_RGB32);
@@ -701,11 +706,12 @@ private slots:
         const QString second = directory.filePath("other/source.png");
         other.save(second);
         QCOMPARE(wallpapers.importWallpaper(second),
-                 options.themeBackgrounds + "/source-2.png");
-        QCOMPARE(QDir(options.themeBackgrounds).entryList(QDir::Files).size(), 2);
+                 options.userBackgrounds + "/Aether/source-2.png");
+        QCOMPARE(QDir(options.userBackgrounds + "/Aether")
+                     .entryList(QDir::Files).size(), 2);
 
         // The portal answer is a list of URIs; simulating one copies the
-        // pictures, browses to the theme folder, and reports the copies.
+        // pictures, browses to the wallpaper folder, and reports the copies.
         QSignalSpy copied(&wallpapers, &Wallpapers::wallpapersCopied);
         QSignalSpy chosen(&wallpapers, &Wallpapers::folderChosen);
         QMetaObject::invokeMethod(&wallpapers, "portalResponse", Q_ARG(uint, 0u),
@@ -714,13 +720,30 @@ private slots:
         QCOMPARE(copied.size(), 1);
         QCOMPARE(copied.at(0).at(0).toStringList().size(), 1);
         QCOMPARE(chosen.size(), 1);
-        QCOMPARE(chosen.at(0).at(0).toString(), options.themeBackgrounds);
-        QVERIFY(wallpapers.folders().contains(options.themeBackgrounds));
+        QCOMPARE(chosen.at(0).at(0).toString(), options.userBackgrounds + "/Aether");
+        QVERIFY(wallpapers.folders().contains(options.userBackgrounds + "/Aether"));
+
+        // Non-pictures are refused rather than copied blindly.
+        const QString text = directory.filePath("not-a-picture.txt");
+        writeFile(text, "hello");
+        QCOMPARE(wallpapers.importWallpaper(text), QString());
 
         // A demo writes nothing.
         Wallpapers demo(wallpaperOptions(true));
         QCOMPARE(demo.importWallpaper(original), original);
-        QCOMPARE(QDir(options.themeBackgrounds).entryList(QDir::Files).size(), 2);
+        QCOMPARE(QDir(options.userBackgrounds + "/Aether")
+                     .entryList(QDir::Files).size(), 2);
+    }
+
+    void importsFallBackWithoutAThemeName()
+    {
+        const Wallpapers::Options options = wallpaperOptions(false);
+        const QString original = writeSource(testSource());
+        Wallpapers wallpapers(options);
+        // No theme.name on disk: the theme's own folder is the destination.
+        QCOMPARE(wallpapers.importWallpaper(original),
+                 options.themeBackgrounds + "/source.png");
+        QVERIFY(QFileInfo::exists(options.themeBackgrounds + "/source.png"));
     }
 
     void themeBackgroundResolvesTheSymlink()

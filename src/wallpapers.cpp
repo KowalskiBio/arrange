@@ -464,20 +464,40 @@ void Wallpapers::clear(const QString &display)
     emit applied(display, QString(), QString());
 }
 
-// ---- Importing picked wallpapers into the theme folder --------------------
+// ---- Importing picked wallpapers into Omarchy's wallpaper folder ----------
+
+// The theme name file carries one line; anything odd falls back to the
+// theme's own backgrounds folder as the destination.
+QString Wallpapers::userWallpaperFolder() const
+{
+    if (m_options.userBackgrounds.isEmpty())
+        return m_options.themeBackgrounds;
+    QString name;
+    QFile file(m_options.themeNamePath);
+    if (file.open(QIODevice::ReadOnly))
+        name = QString::fromUtf8(file.readLine()).trimmed();
+    static const QRegularExpression safe(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$"));
+    if (!safe.match(name).hasMatch())
+        return m_options.themeBackgrounds;
+    return QDir(m_options.userBackgrounds).filePath(name);
+}
 
 QString Wallpapers::importWallpaper(const QString &path)
 {
     const QFileInfo source(path);
     if (!source.isFile())
         return QString();
+    if (!imageSuffixes().contains(source.suffix().toLower())) {
+        emit note(tr("Only jpg, png, webp and bmp pictures can be added."), true);
+        return QString();
+    }
     if (m_options.dryRun)
         return source.absoluteFilePath(); // nothing written in a demo
 
-    QDir theme(m_options.themeBackgrounds);
-    theme.mkpath(".");
+    QDir folder(userWallpaperFolder());
+    folder.mkpath(".");
     QString name = source.fileName();
-    QString destination = theme.filePath(name);
+    QString destination = folder.filePath(name);
     if (QFileInfo::exists(destination)) {
         if (QFileInfo(destination).size() == source.size())
             return destination; // the same picture is already in the folder
@@ -485,8 +505,8 @@ QString Wallpapers::importWallpaper(const QString &path)
         const QString base = source.completeBaseName();
         const QString suffix = source.suffix();
         for (int i = 2;; ++i) {
-            destination = theme.filePath(base + "-" + QString::number(i)
-                                         + (suffix.isEmpty() ? QString() : "." + suffix));
+            destination = folder.filePath(base + "-" + QString::number(i)
+                                          + (suffix.isEmpty() ? QString() : "." + suffix));
             if (!QFileInfo::exists(destination))
                 break;
         }
@@ -509,10 +529,6 @@ void Wallpapers::chooseWallpapers()
     QVariantMap options;
     options.insert(QStringLiteral("multiple"), true);
     options.insert(QStringLiteral("accept_label"), tr("Add wallpapers"));
-    // Portal filters are (label, globs) pairs.
-    const QStringList globs{"*.jpg", "*.jpeg", "*.png", "*.webp", "*.bmp"};
-    options.insert(QStringLiteral("filters"),
-                   QVariantList{QVariantList{tr("Pictures"), globs}});
 
     QDBusPendingCall call = QDBusConnection::sessionBus().asyncCall(message);
     auto *watcher = new QDBusPendingCallWatcher(call, this);
@@ -549,8 +565,8 @@ void Wallpapers::portalResponse(uint response, const QVariantMap &results)
     }
     if (copied.isEmpty())
         return;
-    // The theme folder is where the copies landed, so browse there.
-    addFolder(m_options.themeBackgrounds);
-    emit folderChosen(m_options.themeBackgrounds);
+    // The copies landed in the wallpaper folder, so browse there.
+    addFolder(userWallpaperFolder());
+    emit folderChosen(userWallpaperFolder());
     emit wallpapersCopied(copied);
 }
