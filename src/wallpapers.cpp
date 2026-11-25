@@ -434,6 +434,7 @@ void Wallpapers::chooseWallpapers()
     QVariantMap options;
     options.insert(QStringLiteral("multiple"), true);
     options.insert(QStringLiteral("accept_label"), tr("Add wallpapers"));
+    message << QString() << tr("Choose wallpapers") << options;
 
     QDBusPendingCall call = QDBusConnection::sessionBus().asyncCall(message);
     auto *watcher = new QDBusPendingCallWatcher(call, this);
@@ -441,9 +442,13 @@ void Wallpapers::chooseWallpapers()
         QDBusPendingReply<QDBusObjectPath> reply = *sent;
         sent->deleteLater();
         if (!reply.isValid() || reply.value().path().isEmpty()) {
-            emit note(tr("The file dialog could not be opened."), true);
+            const QString detail = reply.isValid()
+                                       ? tr("the picker answered without a handle")
+                                       : reply.error().name() + ": " + reply.error().message();
+            emit note(tr("The file dialog could not be opened (%1).").arg(detail), true);
             return;
         }
+        emit requestOpened(reply.value().path());
         const QString requestPath = reply.value().path();
         QDBusConnection::sessionBus().connect(
             QStringLiteral("org.freedesktop.portal.Desktop"), requestPath,

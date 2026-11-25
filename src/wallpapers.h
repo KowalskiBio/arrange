@@ -72,6 +72,7 @@ signals:
     void busyChanged();
     void applied(const QString &display, const QString &path, const QString &error);
     void wallpapersCopied(const QStringList &paths);
+    void requestOpened(const QString &requestPath);
     void note(const QString &message, bool warning);
 
 private slots:
