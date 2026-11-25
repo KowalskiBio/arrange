@@ -39,8 +39,13 @@ public:
     Q_INVOKABLE QVariantList scan(const QString &folder) const;
     Q_INVOKABLE void addFolder(const QString &path);
     Q_INVOKABLE void removeFolder(const QString &path);
-    // Asks xdg-desktop-portal for a directory; arrives on folderChosen.
-    Q_INVOKABLE void chooseFolder();
+    // Asks xdg-desktop-portal for wallpaper files; each one is copied into
+    // the theme's backgrounds folder, so it also shows up in Omarchy's own
+    // wallpaper switcher. Copied paths arrive on wallpapersCopied.
+    Q_INVOKABLE void chooseWallpapers();
+    // Copies one picture into the theme's backgrounds folder and returns the
+    // new path, empty on failure.
+    Q_INVOKABLE QString importWallpaper(const QString &path);
     Q_INVOKABLE QVariantMap currentMap() const;
     Q_INVOKABLE QString currentFor(const QString &display) const;
     // What the theme puts on a display with no override: the background the
@@ -71,6 +76,7 @@ signals:
     void busyChanged();
     void applied(const QString &display, const QString &path, const QString &error);
     void folderChosen(const QString &path);
+    void wallpapersCopied(const QStringList &paths);
     void note(const QString &message, bool warning);
 
 private slots:

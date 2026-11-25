@@ -62,6 +62,10 @@ Rectangle {
         target: wallpapers
         function onFoldersChanged() { panel.folderTick = panel.folderTick + 1 }
         function onFolderChosen(path) { panel.browseFolder = path }
+        function onWallpapersCopied(paths) {
+            if (paths.length > 0)
+                panel.statusRequested(qsTr("Wallpapers copied into the theme folder."), false)
+        }
         function onNote(message, warning) {
             panel.statusRequested(message, warning)
         }
@@ -213,7 +217,7 @@ Rectangle {
             ActionButton {
                 compact: true
                 label: "+"
-                onClicked: wallpapers.chooseFolder()
+                onClicked: wallpapers.chooseWallpapers()
             }
             ActionButton {
                 compact: true
@@ -226,7 +230,7 @@ Rectangle {
         Text {
             Layout.fillWidth: true
             visible: folderPicker.options.length === 0
-            text: qsTr("Add a folder to pick wallpapers from.")
+            text: qsTr("Add wallpapers with + to fill this list.")
             color: panel.faint
             font.pixelSize: 11
             wrapMode: Text.WordWrap

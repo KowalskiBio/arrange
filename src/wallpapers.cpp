@@ -464,21 +464,55 @@ void Wallpapers::clear(const QString &display)
     emit applied(display, QString(), QString());
 }
 
-// ---- Folder picking through the desktop portal ---------------------------
+// ---- Importing picked wallpapers into the theme folder --------------------
 
-void Wallpapers::chooseFolder()
+QString Wallpapers::importWallpaper(const QString &path)
 {
-    // Directory selection goes through xdg-desktop-portal, so the dialog comes
-    // from the desktop instead of a foreign toolkit window.
+    const QFileInfo source(path);
+    if (!source.isFile())
+        return QString();
+    if (m_options.dryRun)
+        return source.absoluteFilePath(); // nothing written in a demo
+
+    QDir theme(m_options.themeBackgrounds);
+    theme.mkpath(".");
+    QString name = source.fileName();
+    QString destination = theme.filePath(name);
+    if (QFileInfo::exists(destination)) {
+        if (QFileInfo(destination).size() == source.size())
+            return destination; // the same picture is already in the folder
+        // A different picture under the same name gets a numbered copy.
+        const QString base = source.completeBaseName();
+        const QString suffix = source.suffix();
+        for (int i = 2;; ++i) {
+            destination = theme.filePath(base + "-" + QString::number(i)
+                                         + (suffix.isEmpty() ? QString() : "." + suffix));
+            if (!QFileInfo::exists(destination))
+                break;
+        }
+    }
+    if (!QFile::copy(source.absoluteFilePath(), destination)) {
+        emit note(tr("Could not copy %1 into the wallpaper folder.").arg(source.fileName()), true);
+        return QString();
+    }
+    return destination;
+}
+
+void Wallpapers::chooseWallpapers()
+{
+    // Picking files goes through xdg-desktop-portal, so the dialog comes from
+    // the desktop instead of a foreign toolkit window.
     QDBusMessage message = QDBusMessage::createMethodCall(
         QStringLiteral("org.freedesktop.portal.Desktop"),
         QStringLiteral("/org/freedesktop/portal/desktop"),
         QStringLiteral("org.freedesktop.portal.FileChooser"), QStringLiteral("OpenFile"));
     QVariantMap options;
-    options.insert(QStringLiteral("directory"), true);
-    options.insert(QStringLiteral("multiple"), false);
-    options.insert(QStringLiteral("accept_label"), tr("Choose folder"));
-    message << QString() << tr("Choose a wallpaper folder") << options;
+    options.insert(QStringLiteral("multiple"), true);
+    options.insert(QStringLiteral("accept_label"), tr("Add wallpapers"));
+    // Portal filters are (label, globs) pairs.
+    const QStringList globs{"*.jpg", "*.jpeg", "*.png", "*.webp", "*.bmp"};
+    options.insert(QStringLiteral("filters"),
+                   QVariantList{QVariantList{tr("Pictures"), globs}});
 
     QDBusPendingCall call = QDBusConnection::sessionBus().asyncCall(message);
     auto *watcher = new QDBusPendingCallWatcher(call, this);
@@ -486,7 +520,7 @@ void Wallpapers::chooseFolder()
         QDBusPendingReply<QDBusObjectPath> reply = *sent;
         sent->deleteLater();
         if (!reply.isValid() || reply.value().path().isEmpty()) {
-            emit note(tr("The folder dialog could not be opened."), true);
+            emit note(tr("The file dialog could not be opened."), true);
             return;
         }
         const QString requestPath = reply.value().path();
@@ -501,12 +535,22 @@ void Wallpapers::portalResponse(uint response, const QVariantMap &results)
 {
     const QVariantList uris = results.value("uris").toList();
     if (response != 0 || uris.isEmpty()) {
-        emit note(tr("No folder was chosen."), false);
+        emit note(tr("No wallpaper was chosen."), false);
         return;
     }
-    const QString path = QUrl(uris.first().toString()).toLocalFile();
-    if (path.isEmpty())
+    QStringList copied;
+    for (const QVariant &uri : uris) {
+        const QString path = QUrl(uri.toString()).toLocalFile();
+        if (path.isEmpty())
+            continue;
+        const QString imported = importWallpaper(path);
+        if (!imported.isEmpty())
+            copied.append(imported);
+    }
+    if (copied.isEmpty())
         return;
-    addFolder(path);
-    emit folderChosen(path);
+    // The theme folder is where the copies landed, so browse there.
+    addFolder(m_options.themeBackgrounds);
+    emit folderChosen(m_options.themeBackgrounds);
+    emit wallpapersCopied(copied);
 }

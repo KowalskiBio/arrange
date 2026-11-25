@@ -677,6 +677,52 @@ private slots:
         QCOMPARE(reopened.folders().size(), 0);
     }
 
+    void importingCopiesIntoTheThemeFolder()
+    {
+        const Wallpapers::Options options = wallpaperOptions(false);
+        const QString original = writeSource(testSource());
+        Wallpapers wallpapers(options);
+
+        // A pick is copied into the theme's wallpaper folder, which Omarchy's
+        // own background switcher reads.
+        QCOMPARE(wallpapers.importWallpaper(original),
+                 options.themeBackgrounds + "/source.png");
+        QVERIFY(QFileInfo::exists(options.themeBackgrounds + "/source.png"));
+
+        // The same picture again is recognized, not duplicated.
+        QCOMPARE(wallpapers.importWallpaper(original),
+                 options.themeBackgrounds + "/source.png");
+        QCOMPARE(QDir(options.themeBackgrounds).entryList(QDir::Files).size(), 1);
+
+        // A different picture under the same name gets a numbered copy.
+        QImage other(60, 40, QImage::Format_RGB32);
+        other.fill(Qt::darkCyan);
+        QDir().mkpath(directory.filePath("other"));
+        const QString second = directory.filePath("other/source.png");
+        other.save(second);
+        QCOMPARE(wallpapers.importWallpaper(second),
+                 options.themeBackgrounds + "/source-2.png");
+        QCOMPARE(QDir(options.themeBackgrounds).entryList(QDir::Files).size(), 2);
+
+        // The portal answer is a list of URIs; simulating one copies the
+        // pictures, browses to the theme folder, and reports the copies.
+        QSignalSpy copied(&wallpapers, &Wallpapers::wallpapersCopied);
+        QSignalSpy chosen(&wallpapers, &Wallpapers::folderChosen);
+        QMetaObject::invokeMethod(&wallpapers, "portalResponse", Q_ARG(uint, 0u),
+                                  Q_ARG(QVariantMap, (QVariantMap{
+                                        {"uris", QVariantList{QUrl::fromLocalFile(original)}}})));
+        QCOMPARE(copied.size(), 1);
+        QCOMPARE(copied.at(0).at(0).toStringList().size(), 1);
+        QCOMPARE(chosen.size(), 1);
+        QCOMPARE(chosen.at(0).at(0).toString(), options.themeBackgrounds);
+        QVERIFY(wallpapers.folders().contains(options.themeBackgrounds));
+
+        // A demo writes nothing.
+        Wallpapers demo(wallpaperOptions(true));
+        QCOMPARE(demo.importWallpaper(original), original);
+        QCOMPARE(QDir(options.themeBackgrounds).entryList(QDir::Files).size(), 2);
+    }
+
     void themeBackgroundResolvesTheSymlink()
     {
         Wallpapers::Options options = wallpaperOptions();
