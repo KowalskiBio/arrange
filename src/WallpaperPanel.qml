@@ -22,6 +22,8 @@ Rectangle {
     property string mode: "summary" // summary | edit
     property string chosenSource: ""
     property string chosenName: ""
+    property string currentFit: "fill"
+    property int currentRotate: -1
 
     readonly property bool hasWallpaper: currentPath.length > 0
 
@@ -33,11 +35,9 @@ Rectangle {
         trim.y = known && recipe.cropY !== undefined ? recipe.cropY : 0
         trim.width = known && recipe.cropW !== undefined ? recipe.cropW : 1
         trim.height = known && recipe.cropH !== undefined ? recipe.cropH : 1
-        const fit = known && recipe.fit ? recipe.fit : "fill"
-        fitPicker.currentIndex = fitPicker.options.findIndex(o => o.value === fit)
+        currentFit = known && recipe.fit ? recipe.fit : "fill"
         zoomSlider.value = known && recipe.zoom !== undefined ? recipe.zoom : 1
-        const rotate = known && recipe.rotate !== undefined ? recipe.rotate : -1
-        rotatePicker.currentIndex = rotatePicker.options.findIndex(o => o.value === rotate)
+        currentRotate = known && recipe.rotate !== undefined ? recipe.rotate : -1
         mode = "edit"
         previewTimer.restart()
     }
@@ -56,9 +56,9 @@ Rectangle {
             name: displayName,
             source: chosenSource,
             cropX: trim.x, cropY: trim.y, cropW: trim.width, cropH: trim.height,
-            fit: fitPicker.current.value,
+            fit: currentFit,
             zoom: zoomSlider.value,
-            rotation: rotatePicker.current.value,
+            rotation: currentRotate,
             transform: display.transformCode,
             width: display.pixelW,
             height: display.pixelH
@@ -97,9 +97,9 @@ Rectangle {
         previewSpec = {
             source: chosenSource,
             cropX: trim.x, cropY: trim.y, cropW: trim.width, cropH: trim.height,
-            fit: fitPicker.current ? fitPicker.current.value : "fill",
+            fit: currentFit,
             zoom: zoomSlider.value,
-            rotation: rotatePicker.current ? rotatePicker.current.value : -1,
+            rotation: currentRotate,
             transform: display.transformCode,
             width: display.pixelW,
             height: display.pixelH
@@ -462,45 +462,64 @@ Rectangle {
             }
         }
 
-        RowLayout {
+        ColumnLayout {
             Layout.fillWidth: true
-            spacing: 8
-
-            ColumnLayout {
+            spacing: 4
+            Text { text: qsTr("Scaling"); color: panel.faint; font.pixelSize: 12 }
+            RowLayout {
                 Layout.fillWidth: true
-                spacing: 4
-                Text { text: qsTr("Scaling"); color: panel.faint; font.pixelSize: 12 }
-                Picker {
-                    id: fitPicker
-                    Layout.fillWidth: true
-                    options: [
+                spacing: 5
+
+                Repeater {
+                    model: [
                         { text: qsTr("Fill"), value: "fill" },
                         { text: qsTr("Fit"), value: "fit" },
                         { text: qsTr("Stretch"), value: "stretch" }
                     ]
-                    currentIndex: 0
-                    onCurrentIndexChanged: previewTimer.restart()
-                    onPicked: function(option) { previewTimer.restart() }
+
+                    delegate: ActionButton {
+                        compact: true
+                        required property var modelData
+                        readonly property bool active: panel.currentFit === modelData.value
+                        label: modelData.text
+                        primary: active
+                        onClicked: {
+                            panel.currentFit = modelData.value
+                            previewTimer.restart()
+                        }
+                    }
                 }
             }
+        }
 
-            ColumnLayout {
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            Text { text: qsTr("Rotate"); color: panel.faint; font.pixelSize: 12 }
+            RowLayout {
                 Layout.fillWidth: true
                 spacing: 4
-                Text { text: qsTr("Rotate"); color: panel.faint; font.pixelSize: 12 }
-                Picker {
-                    id: rotatePicker
-                    Layout.fillWidth: true
-                    options: [
-                        { text: qsTr("Follow display"), value: -1 },
+
+                Repeater {
+                    model: [
+                        { text: qsTr("Auto"), value: -1 },
                         { text: qsTr("0°"), value: 0 },
                         { text: qsTr("90°"), value: 90 },
                         { text: qsTr("180°"), value: 180 },
                         { text: qsTr("270°"), value: 270 }
                     ]
-                    currentIndex: 0
-                    onCurrentIndexChanged: previewTimer.restart()
-                    onPicked: function(option) { previewTimer.restart() }
+
+                    delegate: ActionButton {
+                        compact: true
+                        required property var modelData
+                        readonly property bool active: panel.currentRotate === modelData.value
+                        label: modelData.text
+                        primary: active
+                        onClicked: {
+                            panel.currentRotate = modelData.value
+                            previewTimer.restart()
+                        }
+                    }
                 }
             }
         }
@@ -519,7 +538,7 @@ Rectangle {
                 from: 1
                 to: 3
                 stepSize: 0.05
-                enabled: fitPicker.current && fitPicker.current.value === "fill"
+                enabled: panel.currentFit === "fill"
                 opacity: enabled ? 1 : 0.4
                 onMoved: previewTimer.restart()
             }

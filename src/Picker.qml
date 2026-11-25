@@ -63,10 +63,18 @@ Item {
 
     Popup {
         id: popup
-        parent: picker
+        // Parented to the overlay: a popup parented inside a scrolled list
+        // opens at content coordinates that don't match what the user sees,
+        // and its clicks land nowhere.
+        parent: Overlay.overlay
+        // An explicit short transition guarantees `opened` flips true even
+        // when the style's own transition never completes, which otherwise
+        // makes every press count as "outside".
+        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 60 } }
+        exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 60 } }
         width: Math.max(picker.width, 250)
         padding: 4
-        modal: false
+        modal: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
         background: Rectangle {
@@ -122,12 +130,20 @@ Item {
     function openPopup() {
         if (options.length === 0)
             return
+        const overlay = Overlay.overlay
         popup.width = Math.max(width, 250)
         popup.height = Math.min(maximumPopupHeight, options.length * 32 + 10)
-        popup.x = Math.min(0, width - popup.width)
-        const above = mapToItem(null, 0, 0).y
-        popup.height = Math.min(popup.height, Math.max(70, above - 12))
-        popup.y = -popup.height - 4
+        const origin = mapToItem(overlay, 0, 0)
+        // Centered under the button, kept inside the window; opens above the
+        // button when there is room, otherwise below it.
+        popup.x = Math.max(4, Math.min(origin.x - (popup.width - width) / 2,
+                                       overlay.width - popup.width - 4))
+        const above = origin.y - popup.height - 6
+        if (above >= 4) {
+            popup.y = above
+        } else {
+            popup.y = Math.min(origin.y + height + 6, overlay.height - popup.height - 6)
+        }
         popup.open()
     }
 }
