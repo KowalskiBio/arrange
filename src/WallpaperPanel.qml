@@ -2,10 +2,10 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// The wallpaper part of the inspector: the display's current wallpaper, a
-// browser over the wallpaper folders, and the editor that trims, scales and
-// rotates a chosen picture. It takes over the panel while open and hands back
-// when closed, so the picker opens on the right, where the inspector sits.
+// The wallpaper part of the inspector: the display's current wallpaper, and
+// the editor that trims, scales and rotates a chosen picture. Choosing opens
+// the desktop's file dialog; the copies are shaped here and land in Omarchy's
+// wallpaper folder, where the desktop's own switcher finds them.
 Rectangle {
     id: panel
 
@@ -18,28 +18,33 @@ Rectangle {
     property color hairline: "#23272c"
     signal statusRequested(string message, bool warning)
 
-    property string mode: "summary" // summary | browse | edit
+    property string mode: "summary" // summary | edit
     property string chosenSource: ""
     property string chosenName: ""
-    property string browseFolder: ""
-    property int folderTick: 0
 
     readonly property bool hasWallpaper: currentPath.length > 0
 
-    function openBrowse() {
-        mode = "browse"
-        if (browseFolder.length === 0 && wallpapers.folders.length > 0)
-            browseFolder = wallpapers.folders[0].toString()
-    }
-
-    function openEdit(path, name) {
+    function openEdit(path, name, recipe) {
         chosenSource = path
         chosenName = name
-        trim.x = 0; trim.y = 0; trim.width = 1; trim.height = 1
-        fitPicker.currentIndex = 0
-        zoomSlider.value = 1
-        rotatePicker.currentIndex = 0
+        const known = recipe && recipe.source === path
+        trim.x = known && recipe.cropX !== undefined ? recipe.cropX : 0
+        trim.y = known && recipe.cropY !== undefined ? recipe.cropY : 0
+        trim.width = known && recipe.cropW !== undefined ? recipe.cropW : 1
+        trim.height = known && recipe.cropH !== undefined ? recipe.cropH : 1
+        const fit = known && recipe.fit ? recipe.fit : "fill"
+        fitPicker.currentIndex = fitPicker.options.findIndex(o => o.value === fit)
+        zoomSlider.value = known && recipe.zoom !== undefined ? recipe.zoom : 1
+        const rotate = known && recipe.rotate !== undefined ? recipe.rotate : -1
+        rotatePicker.currentIndex = rotatePicker.options.findIndex(o => o.value === rotate)
         mode = "edit"
+    }
+
+    function openAdjust() {
+        const recipe = wallpapers.recipeFor(displayName)
+        if (!recipe || !recipe.source)
+            return
+        openEdit(recipe.source, recipe.source.split("/").pop(), recipe)
     }
 
     function commit() {
@@ -60,11 +65,15 @@ Rectangle {
 
     Connections {
         target: wallpapers
-        function onFoldersChanged() { panel.folderTick = panel.folderTick + 1 }
-        function onFolderChosen(path) { panel.browseFolder = path }
         function onWallpapersCopied(paths) {
-            if (paths.length > 0)
-                panel.statusRequested(qsTr("Wallpapers copied into the theme folder."), false)
+            if (paths.length === 0)
+                return
+            // The copies live in Omarchy's wallpaper folder, where the
+            // desktop's own switcher finds them too; shape the first one now.
+            const first = paths[0].toString()
+            panel.openEdit(first, first.split("/").pop())
+            panel.statusRequested(qsTr("Copied into the wallpaper folder — the Super+Ctrl+Space switcher finds them too."),
+                                  false)
         }
         function onNote(message, warning) {
             panel.statusRequested(message, warning)
@@ -75,8 +84,7 @@ Rectangle {
 
     color: "transparent"
     implicitHeight: mode === "summary" ? summaryColumn.implicitHeight
-                     : mode === "browse" ? browseColumn.implicitHeight
-                                         : editColumn.implicitHeight
+                                       : editColumn.implicitHeight
 
     // ---- Summary -----------------------------------------------------------
 
@@ -144,169 +152,20 @@ Rectangle {
             ActionButton {
                 label: qsTr("Choose…")
                 enabled: !wallpapers.busy
-                onClicked: panel.openBrowse()
+                onClicked: wallpapers.chooseWallpapers()
+            }
+            ActionButton {
+                label: qsTr("Adjust…")
+                enabled: panel.hasWallpaper && !wallpapers.busy
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Trim, scale or rotate this display's wallpaper")
+                onClicked: panel.openAdjust()
             }
             ActionButton {
                 label: qsTr("Clear")
                 enabled: panel.hasWallpaper && !wallpapers.busy
                 onClicked: wallpapers.clear(panel.displayName)
             }
-        }
-    }
-
-    // ---- Browse ------------------------------------------------------------
-
-    ColumnLayout {
-        id: browseColumn
-        visible: panel.mode === "browse"
-        width: parent.width
-        spacing: 7
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 6
-            Text {
-                text: qsTr("Wallpapers")
-                color: panel.ink
-                font.pixelSize: 14
-                font.weight: Font.DemiBold
-            }
-            Item { Layout.fillWidth: true }
-            Text {
-                text: qsTr("Back")
-                color: panel.muted
-                font.pixelSize: 12
-
-                MouseArea {
-                    anchors.fill: parent
-                    anchors.margins: -4
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: panel.mode = "summary"
-                }
-            }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 6
-
-            Picker {
-                id: folderPicker
-                Layout.fillWidth: true
-                property var tick: panel.folderTick
-                options: {
-                    var ignore = tick
-                    var list = []
-                    var folders = wallpapers.folders
-                    for (var i = 0; i < folders.length; ++i) {
-                        var path = folders[i].toString()
-                        var parts = path.split("/")
-                        list.push({ text: parts[parts.length - 1], value: path })
-                    }
-                    return list
-                }
-                currentIndex: {
-                    var folders = wallpapers.folders
-                    for (var i = 0; i < folders.length; ++i)
-                        if (folders[i].toString() === panel.browseFolder)
-                            return i
-                    return -1
-                }
-                onPicked: function(option) { panel.browseFolder = option.value }
-            }
-            ActionButton {
-                compact: true
-                label: "+"
-                onClicked: wallpapers.chooseWallpapers()
-            }
-            ActionButton {
-                compact: true
-                label: "–"
-                enabled: panel.browseFolder.length > 0
-                onClicked: wallpapers.removeFolder(panel.browseFolder)
-            }
-        }
-
-        Text {
-            Layout.fillWidth: true
-            visible: folderPicker.options.length === 0
-            text: qsTr("Add wallpapers with + to fill this list.")
-            color: panel.faint
-            font.pixelSize: 11
-            wrapMode: Text.WordWrap
-        }
-
-        GridView {
-            id: grid
-            Layout.fillWidth: true
-            Layout.preferredHeight: count > 0 ? Math.min(330, cellHeight * Math.min(3, Math.ceil(count / Math.max(1, width / cellWidth)))) : 0
-            visible: count > 0
-            clip: true
-            cellWidth: Math.max(100, Math.floor((width + 8) / 2))
-            cellHeight: Math.round(cellWidth * 9 / 16)
-            model: {
-                var ignore = panel.folderTick
-                return panel.browseFolder.length > 0 ? wallpapers.scan(panel.browseFolder) : []
-            }
-            boundsBehavior: Flickable.StopAtBounds
-
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-            delegate: ItemDelegate {
-                id: cell
-                required property var modelData
-                required property int index
-
-                width: grid.cellWidth - 8
-                height: grid.cellHeight - 8
-
-                background: Rectangle {
-                    radius: Math.min(6, theme.radius)
-                    color: cell.hovered ? "#20252b" : "#14171b"
-                    border.width: 1
-                    border.color: cell.hovered ? "#3a424b" : panel.hairline
-                }
-
-                contentItem: Item {
-                    clip: true
-                    Image {
-                        anchors.fill: parent
-                        source: "file://" + cell.modelData.path
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
-                        cache: false
-                        sourceSize.width: 400
-                    }
-                    Rectangle {
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        height: nameText.implicitHeight + 10
-                        color: "#cc0c0d0f"
-                        Text {
-                            id: nameText
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.bottom: parent.bottom
-                            anchors.margins: 5
-                            text: cell.modelData.name
-                            color: panel.ink
-                            font.pixelSize: 10
-                            elide: Text.ElideRight
-                        }
-                    }
-                }
-
-                onClicked: panel.openEdit(cell.modelData.path, cell.modelData.name)
-            }
-        }
-
-        Text {
-            Layout.fillWidth: true
-            visible: panel.browseFolder.length > 0 && grid.count === 0
-            text: qsTr("No pictures in this folder yet.")
-            color: panel.faint
-            font.pixelSize: 11
         }
     }
 
@@ -338,7 +197,7 @@ Rectangle {
                     anchors.fill: parent
                     anchors.margins: -4
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: panel.mode = "browse"
+                    onClicked: panel.mode = "summary"
                 }
             }
         }
@@ -582,7 +441,7 @@ Rectangle {
             }
             ActionButton {
                 label: qsTr("Cancel")
-                onClicked: panel.mode = "browse"
+                onClicked: panel.mode = "summary"
             }
         }
     }

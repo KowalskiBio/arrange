@@ -53,7 +53,6 @@ int main(int argc, char *argv[])
     Wallpapers::Options wallpaperOptions;
     wallpaperOptions.mapPath = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
                                + "/omarchy/monitor-backgrounds.json";
-    wallpaperOptions.foldersPath = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
                                    + "/arrange/wallpaper-folders.json";
     wallpaperOptions.recipesPath = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
                                    + "/arrange/wallpapers.json";

@@ -12,7 +12,6 @@
 #include <QDBusPendingReply>
 #include <QDateTime>
 #include <QDir>
-#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
@@ -22,7 +21,6 @@
 #include <QJsonObject>
 #include <QPainter>
 #include <QSaveFile>
-#include <QSet>
 #include <QThreadPool>
 #include <QTransform>
 #include <algorithm>
@@ -63,92 +61,7 @@ Wallpapers::Wallpapers(const Options &options, QObject *parent)
     : QObject(parent), m_options(options)
 {
     m_options.cacheDirectory = QDir(m_options.cacheDirectory).absolutePath();
-    loadFolders();
     loadRecipes();
-}
-
-void Wallpapers::loadFolders()
-{
-    m_folders.clear();
-    QFile file(m_options.foldersPath);
-    if (file.open(QIODevice::ReadOnly)) {
-        const QJsonDocument document = QJsonDocument::fromJson(file.readAll());
-        for (const QJsonValue &value : document.array())
-            if (QFileInfo(value.toString()).isDir())
-                m_folders.append(value.toString());
-    }
-    if (m_folders.isEmpty()) {
-        // Sensible starting points: the Omarchy theme's own backgrounds and
-        // the user's wallpaper folder, when either exists.
-        if (!m_options.themeBackgrounds.isEmpty() && QFileInfo(m_options.themeBackgrounds).isDir())
-            m_folders.append(m_options.themeBackgrounds);
-        if (!m_options.picturesDirectory.isEmpty() && QFileInfo(m_options.picturesDirectory).isDir())
-            m_folders.append(m_options.picturesDirectory);
-    }
-}
-
-bool Wallpapers::storeFolders()
-{
-    QDir().mkpath(QFileInfo(m_options.foldersPath).absolutePath());
-    QJsonArray array;
-    for (const QVariant &folder : std::as_const(m_folders))
-        array.append(folder.toString());
-    QSaveFile file(m_options.foldersPath);
-    if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(array).toJson()) < 0
-        || !file.commit()) {
-        emit note(tr("Could not save the wallpaper folders."), true);
-        return false;
-    }
-    return true;
-}
-
-QVariantList Wallpapers::scan(const QString &folder) const
-{
-    QVariantList result;
-    QDir directory(folder);
-    if (!directory.isReadable())
-        return result;
-
-    const QStringList nameFilters = imageFilter();
-    QDirIterator iterator(directory.absolutePath(), nameFilters, QDir::Files,
-                          QDirIterator::Subdirectories);
-    QSet<QString> seen;
-    while (iterator.hasNext() && result.size() < 600) {
-        const QString path = iterator.next();
-        if (seen.contains(path))
-            continue;
-        seen.insert(path);
-        const QFileInfo info(path);
-        result.append(QVariantMap{{"name", info.completeBaseName()}, {"path", path}});
-    }
-    std::sort(result.begin(), result.end(), [](const QVariant &left, const QVariant &right) {
-        return left.toMap().value("name").toString().compare(right.toMap().value("name").toString(),
-                                                             Qt::CaseInsensitive) < 0;
-    });
-    return result;
-}
-
-void Wallpapers::addFolder(const QString &path)
-{
-    const QString clean = QDir(path).absolutePath();
-    if (clean.isEmpty() || !QFileInfo(clean).isDir()) {
-        emit note(tr("That folder could not be read."), true);
-        return;
-    }
-    if (m_folders.contains(clean))
-        return;
-    m_folders.append(clean);
-    if (storeFolders())
-        emit foldersChanged();
-}
-
-void Wallpapers::removeFolder(const QString &path)
-{
-    if (!m_folders.contains(path))
-        return;
-    m_folders.removeAll(path);
-    if (storeFolders())
-        emit foldersChanged();
 }
 
 QVariantMap Wallpapers::currentMap() const
@@ -199,14 +112,6 @@ QString Wallpapers::currentFor(const QString &display) const
 QString Wallpapers::themeBackground() const
 {
     return QFile::symLinkTarget(m_options.backgroundLink);
-}
-
-QStringList Wallpapers::imageFilter()
-{
-    QStringList filters;
-    for (const QString &suffix : imageSuffixes())
-        filters << "*." + suffix << "*." + suffix.toUpper();
-    return filters;
 }
 
 QVariantMap Wallpapers::readMap(const QString &path)
@@ -565,8 +470,5 @@ void Wallpapers::portalResponse(uint response, const QVariantMap &results)
     }
     if (copied.isEmpty())
         return;
-    // The copies landed in the wallpaper folder, so browse there.
-    addFolder(userWallpaperFolder());
-    emit folderChosen(userWallpaperFolder());
     emit wallpapersCopied(copied);
 }

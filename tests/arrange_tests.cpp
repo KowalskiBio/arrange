@@ -134,7 +134,6 @@ esac
     {
         Wallpapers::Options result;
         result.mapPath = directory.filePath("monitor-backgrounds.json");
-        result.foldersPath = directory.filePath("wallpaper-folders.json");
         result.recipesPath = directory.filePath("wallpapers.json");
         result.cacheDirectory = directory.filePath("cache/backgrounds");
         result.themeBackgrounds = directory.filePath("theme-backgrounds");
@@ -647,39 +646,6 @@ private slots:
         QCOMPARE(after.value("HDMI-A-1").toString(), QString("/b.jpg"));
     }
 
-    void scanListsPicturesOnly()
-    {
-        QDir folder(directory.filePath("pictures"));
-        folder.mkpath("sub");
-        writeFile(folder.filePath("b.png"), QByteArray());
-        writeFile(folder.filePath("a.JPG"), QByteArray());
-        writeFile(folder.filePath("note.txt"), QByteArray());
-        writeFile(folder.filePath("sub/d.webp"), QByteArray());
-
-        Wallpapers wallpapers(wallpaperOptions());
-        const QVariantList found = wallpapers.scan(folder.path());
-        QCOMPARE(found.size(), 3);
-        QCOMPARE(found.at(0).toMap().value("name").toString(), QString("a"));
-        QCOMPARE(found.at(1).toMap().value("name").toString(), QString("b"));
-        QCOMPARE(found.at(2).toMap().value("name").toString(), QString("d"));
-    }
-
-    void foldersPersistBetweenRuns()
-    {
-        QDir().mkpath(directory.filePath("extra"));
-        Wallpapers wallpapers(wallpaperOptions());
-        QVERIFY(wallpapers.folders().isEmpty()); // no theme or pictures dir here
-        wallpapers.addFolder(directory.filePath("extra"));
-        QCOMPARE(wallpapers.folders().size(), 1);
-
-        Wallpapers reopened(wallpaperOptions());
-        QCOMPARE(reopened.folders().size(), 1);
-        QCOMPARE(reopened.folders().at(0).toString(), directory.filePath("extra"));
-
-        reopened.removeFolder(directory.filePath("extra"));
-        QCOMPARE(reopened.folders().size(), 0);
-    }
-
     void importingCopiesIntoTheWallpaperFolder()
     {
         const Wallpapers::Options options = wallpaperOptions(false);
@@ -711,17 +677,13 @@ private slots:
                      .entryList(QDir::Files).size(), 2);
 
         // The portal answer is a list of URIs; simulating one copies the
-        // pictures, browses to the wallpaper folder, and reports the copies.
+        // pictures and reports the copies.
         QSignalSpy copied(&wallpapers, &Wallpapers::wallpapersCopied);
-        QSignalSpy chosen(&wallpapers, &Wallpapers::folderChosen);
         QMetaObject::invokeMethod(&wallpapers, "portalResponse", Q_ARG(uint, 0u),
                                   Q_ARG(QVariantMap, (QVariantMap{
                                         {"uris", QVariantList{QUrl::fromLocalFile(original)}}})));
         QCOMPARE(copied.size(), 1);
         QCOMPARE(copied.at(0).at(0).toStringList().size(), 1);
-        QCOMPARE(chosen.size(), 1);
-        QCOMPARE(chosen.at(0).at(0).toString(), options.userBackgrounds + "/Aether");
-        QVERIFY(wallpapers.folders().contains(options.userBackgrounds + "/Aether"));
 
         // Non-pictures are refused rather than copied blindly.
         const QString text = directory.filePath("not-a-picture.txt");

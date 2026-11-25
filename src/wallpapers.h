@@ -16,13 +16,11 @@
 // so the shell's center-crop shows exactly what the editor approved.
 class Wallpapers : public QObject {
     Q_OBJECT
-    Q_PROPERTY(QVariantList folders READ folders NOTIFY foldersChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
 
 public:
     struct Options {
         QString mapPath;           // monitor-backgrounds.json
-        QString foldersPath;       // the app's saved folder list
         QString cacheDirectory;    // rendered files
         QString themeBackgrounds;  // the current Omarchy theme's backgrounds
         QString backgroundLink;    // the Omarchy background symlink
@@ -35,12 +33,7 @@ public:
 
     explicit Wallpapers(const Options &options, QObject *parent = nullptr);
 
-    QVariantList folders() const { return m_folders; }
     bool busy() const { return m_busy; }
-
-    Q_INVOKABLE QVariantList scan(const QString &folder) const;
-    Q_INVOKABLE void addFolder(const QString &path);
-    Q_INVOKABLE void removeFolder(const QString &path);
     // Asks xdg-desktop-portal for wallpaper files; each one is copied into
     // Omarchy's wallpaper folder for the current theme, so it also shows up
     // in Omarchy's own wallpaper switcher. Copied paths arrive on
@@ -74,13 +67,10 @@ public:
     static QString cacheName(const QVariantMap &spec);
     static QVariantMap readMap(const QString &path);
     static bool writeMap(const QString &path, const QVariantMap &map);
-    static QStringList imageFilter();
 
 signals:
-    void foldersChanged();
     void busyChanged();
     void applied(const QString &display, const QString &path, const QString &error);
-    void folderChosen(const QString &path);
     void wallpapersCopied(const QStringList &paths);
     void note(const QString &message, bool warning);
 
@@ -88,15 +78,12 @@ private slots:
     void portalResponse(uint response, const QVariantMap &results);
 
 private:
-    void loadFolders();
-    bool storeFolders();
     void loadRecipes();
     void storeRecipes();
     void finishJob(const QString &display, const QVariantMap &spec, const QString &cache,
                    const QString &error);
 
     Options m_options;
-    QVariantList m_folders;
     QVariantMap m_recipes;
     bool m_busy = false;
     QVariantMap m_pending;
