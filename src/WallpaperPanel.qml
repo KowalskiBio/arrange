@@ -8,6 +8,7 @@ import QtQuick.Layouts
 // wallpaper folder, where the desktop's own switcher finds them.
 Rectangle {
     id: panel
+    objectName: "wallpaperPanel"
 
     property string displayName: ""
     property string currentPath: ""
@@ -38,6 +39,7 @@ Rectangle {
         const rotate = known && recipe.rotate !== undefined ? recipe.rotate : -1
         rotatePicker.currentIndex = rotatePicker.options.findIndex(o => o.value === rotate)
         mode = "edit"
+        previewTimer.restart()
     }
 
     function openAdjust() {
@@ -81,6 +83,42 @@ Rectangle {
     }
 
     onDisplayNameChanged: mode = "summary"
+
+    // The editor previews the composed result: the same recipe the Set button
+    // will render, debounced so a dragged trim or zoom does not rerender per
+    // pixel.
+    property var previewSpec: null
+
+    function computePreview() {
+        if (mode !== "edit" || !display || chosenSource.length === 0) {
+            previewSpec = null
+            return
+        }
+        previewSpec = {
+            source: chosenSource,
+            cropX: trim.x, cropY: trim.y, cropW: trim.width, cropH: trim.height,
+            fit: fitPicker.current ? fitPicker.current.value : "fill",
+            zoom: zoomSlider.value,
+            rotation: rotatePicker.current ? rotatePicker.current.value : -1,
+            transform: display.transformCode,
+            width: display.pixelW,
+            height: display.pixelH
+        }
+    }
+
+    Timer {
+        id: previewTimer
+        interval: 280
+        onTriggered: panel.computePreview()
+    }
+
+    Connections {
+        target: trim
+        function onXChanged() { previewTimer.restart() }
+        function onYChanged() { previewTimer.restart() }
+        function onWidthChanged() { previewTimer.restart() }
+        function onHeightChanged() { previewTimer.restart() }
+    }
 
     color: "transparent"
     implicitHeight: mode === "summary" ? summaryColumn.implicitHeight
@@ -157,8 +195,6 @@ Rectangle {
             ActionButton {
                 label: qsTr("Adjust…")
                 enabled: panel.hasWallpaper && !wallpapers.busy
-                ToolTip.visible: hovered
-                ToolTip.text: qsTr("Trim, scale or rotate this display's wallpaper")
                 onClicked: panel.openAdjust()
             }
             ActionButton {
@@ -207,7 +243,7 @@ Rectangle {
         Rectangle {
             id: stage
             Layout.fillWidth: true
-            Layout.preferredHeight: 190
+            Layout.preferredHeight: 170
             clip: true
             radius: Math.min(6, theme.radius)
             color: "#0d0f12"
@@ -231,7 +267,7 @@ Rectangle {
                 readonly property real shownH: implicitHeight * fitScale
                 readonly property real offsetX: (stage.width - shownW) / 2
                 readonly property real offsetY: (stage.height - shownH) / 2
-                readonly property bool mapped: ready && fitScale > 0
+                readonly property bool mapped: status === Image.Ready && fitScale > 0
 
                 // The dimmed surround: four shades so the kept part reads
                 // clearly against the rest.
@@ -366,6 +402,66 @@ Rectangle {
             }
         }
 
+        // What the display will actually show, composed live from the trim,
+        // scaling, zoom and rotation above — the same renderer the real
+        // wallpaper uses.
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 4
+
+            Text {
+                text: qsTr("On the display")
+                color: panel.faint
+                font.pixelSize: 12
+            }
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: {
+                    if (!panel.display || panel.display.pixelW <= 0)
+                        return 96
+                    var ratio = panel.display.pixelH / panel.display.pixelW
+                    var width = Math.min(parent.width, 320)
+                    var height = Math.min(140, width * ratio)
+                    return Math.max(40, height)
+                }
+
+                Rectangle {
+                    id: previewFrame
+                    property real scale: panel.display && panel.display.pixelW > 0
+                                         ? Math.min(parent.width / panel.display.pixelW,
+                                                    140 / panel.display.pixelH, 1) : 0
+                    width: panel.display ? panel.display.pixelW * scale : 0
+                    height: panel.display ? panel.display.pixelH * scale : 0
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.verticalCenter: parent.verticalCenter
+                    radius: Math.min(5, theme.radius)
+                    clip: true
+                    color: "#0a0b0d"
+                    border.width: 1
+                    border.color: panel.hairline
+
+                    Image {
+                        anchors.fill: parent
+                        source: panel.previewSpec
+                                ? "image://wallpaper-preview/" + Qt.btoa(unescape(encodeURIComponent(JSON.stringify(panel.previewSpec))))
+                                : ""
+                        fillMode: Image.Stretch
+                        asynchronous: true
+                        cache: false
+                        sourceSize.width: width
+                        sourceSize.height: height
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        visible: wallpapers.busy
+                        text: qsTr("Rendering…")
+                        color: panel.muted
+                        font.pixelSize: 11
+                    }
+                }
+            }
+        }
+
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
@@ -383,6 +479,8 @@ Rectangle {
                         { text: qsTr("Stretch"), value: "stretch" }
                     ]
                     currentIndex: 0
+                    onCurrentIndexChanged: previewTimer.restart()
+                    onPicked: function(option) { previewTimer.restart() }
                 }
             }
 
@@ -401,6 +499,8 @@ Rectangle {
                         { text: qsTr("270°"), value: 270 }
                     ]
                     currentIndex: 0
+                    onCurrentIndexChanged: previewTimer.restart()
+                    onPicked: function(option) { previewTimer.restart() }
                 }
             }
         }
@@ -421,6 +521,7 @@ Rectangle {
                 stepSize: 0.05
                 enabled: fitPicker.current && fitPicker.current.value === "fill"
                 opacity: enabled ? 1 : 0.4
+                onMoved: previewTimer.restart()
             }
             Text {
                 text: Math.round(zoomSlider.value * 100) + "%"

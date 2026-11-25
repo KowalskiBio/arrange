@@ -2,9 +2,23 @@
 
 #include <QImage>
 #include <QObject>
+#include <QQuickImageProvider>
 #include <QSize>
 #include <QVariantList>
 #include <QVariantMap>
+#include <functional>
+
+// Turns the editor's live settings into the picture the display would show,
+// at preview size, so Fill, Fit, Stretch, zoom, trim and rotation are all
+// visible before anything is applied. The spec travels as base64 JSON in the
+// provider id; the render is the very same code the real wallpaper uses.
+class WallpaperPreviewProvider : public QQuickImageProvider {
+public:
+    explicit WallpaperPreviewProvider(QObject *parent = nullptr)
+        : QQuickImageProvider(QQuickImageProvider::Image) {}
+
+    QImage requestImage(const QString &id, QSize *size, const QSize &requestedSize) override;
+};
 
 // Per-display wallpapers. The Omarchy shell draws each monitor's background
 // from ~/.config/omarchy/monitor-backgrounds.json (a monitor name to image

@@ -709,6 +709,31 @@ private slots:
         QVERIFY(QFileInfo::exists(options.themeBackgrounds + "/source.png"));
     }
 
+    void previewProviderRendersTheComposition()
+    {
+        WallpaperPreviewProvider provider;
+        const QString source = writeSource(testSource());
+
+        QVariantMap spec{{"source", source}, {"cropX", 0.0}, {"cropY", 0.0},
+                         {"cropW", 1.0}, {"cropH", 1.0}, {"fit", "fill"},
+                         {"zoom", 1.0}, {"rotation", -1}, {"width", 100}, {"height", 100}};
+        const QString id = QString::fromUtf8(
+            QJsonDocument(QJsonObject::fromVariantMap(spec)).toJson(QJsonDocument::Compact).toBase64());
+        QSize size;
+        const QImage preview = provider.requestImage(id, &size, QSize(100, 100));
+        QCOMPARE(preview.size(), QSize(100, 100));
+        QCOMPARE(preview.pixelColor(5, 50), QColor(Qt::red));
+        QCOMPARE(preview.pixelColor(95, 50), QColor(Qt::blue));
+
+        // An unreadable source still returns a well-formed dark frame.
+        QVariantMap broken = spec;
+        broken.insert("source", directory.filePath("missing.png"));
+        const QString brokenId = QString::fromUtf8(
+            QJsonDocument(QJsonObject::fromVariantMap(broken)).toJson(QJsonDocument::Compact).toBase64());
+        const QImage dark = provider.requestImage(brokenId, &size, QSize(100, 100));
+        QCOMPARE(dark.size(), QSize(100, 100));
+    }
+
     void themeBackgroundResolvesTheSymlink()
     {
         Wallpapers::Options options = wallpaperOptions();

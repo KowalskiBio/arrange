@@ -57,6 +57,46 @@ QString sanitized(const QString &name)
 
 } // namespace
 
+QImage WallpaperPreviewProvider::requestImage(const QString &id, QSize *size,
+                                              const QSize &requestedSize)
+{
+    const QVariantMap spec = QJsonDocument::fromJson(
+                                 QByteArray::fromBase64(id.toUtf8())).object().toVariantMap();
+    const QSize target = requestedSize.width() > 0 && requestedSize.height() > 0
+                             ? requestedSize : QSize(480, 480);
+
+    QImageReader reader(spec.value("source").toString());
+    reader.setAutoTransform(true); // phone photos carry an EXIF turn
+    // Decode small: the preview never benefits from more than a couple of
+    // times its own pixels, and a 24-megapixel original would stall the
+    // interface otherwise.
+    const QSize native = reader.size();
+    if (native.width() > 0 && native.height() > 0) {
+        const int cap = qMax(target.width(), target.height()) * 4;
+        const double shrink = qMin(1.0, cap / double(qMax(native.width(), native.height())));
+        if (shrink < 1.0)
+            reader.setScaledSize(QSize(qRound(native.width() * shrink),
+                                       qRound(native.height() * shrink)));
+    }
+    QImage source = reader.read();
+    QImage result;
+    if (source.isNull()) {
+        result = QImage(target, QImage::Format_RGB32);
+        result.fill(QColor(20, 22, 26));
+    } else {
+        const QRectF crop(qBound(0.0, spec.value("cropX", 0.0).toDouble(), 1.0),
+                          qBound(0.0, spec.value("cropY", 0.0).toDouble(), 1.0),
+                          qBound(0.02, spec.value("cropW", 1.0).toDouble(), 1.0),
+                          qBound(0.02, spec.value("cropH", 1.0).toDouble(), 1.0));
+        const int rotation = Wallpapers::resolveRotation(
+            spec.value("rotation", -1).toInt(), crop.size().toSize(), target);
+        result = Wallpapers::render(source, crop, spec.value("fit", "fill").toString(),
+                                    spec.value("zoom", 1.0).toDouble(), rotation, target);
+    }
+    *size = result.size();
+    return result;
+}
+
 Wallpapers::Wallpapers(const Options &options, QObject *parent)
     : QObject(parent), m_options(options)
 {

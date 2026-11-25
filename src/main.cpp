@@ -93,6 +93,7 @@ int main(int argc, char *argv[])
     Theme theme;
 
     QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("wallpaper-preview"), new WallpaperPreviewProvider);
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
@@ -101,6 +102,8 @@ int main(int argc, char *argv[])
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
+
+    engine.addImageProvider(QStringLiteral("wallpaper-preview"), new WallpaperPreviewProvider);
 
     return app.exec();
 }
