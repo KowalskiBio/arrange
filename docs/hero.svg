@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="380" viewBox="0 0 1200 380" role="img" aria-labelledby="t d">
+  <title id="t">Arrange</title>
+  <desc id="d">Two displays slide together on a canvas and snap edge to edge, then a pointer crosses the seam.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#151a20"/><stop offset="1" stop-color="#0b0e11"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#2c333c"/><stop offset="1" stop-color="#0e1115"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#a8c4e4"/><stop offset="1" stop-color="#5e789c"/>
+    </linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M24 0H0V24" fill="none" stroke="#c9d6e5" stroke-opacity=".06"/>
+    </pattern>
+    <style>
+      text { font-family: ui-sans-serif, -apple-system, "Segoe UI", Inter, Roboto, sans-serif; }
+      .mono { font-family: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace; }
+      .left  { animation: slide 7s cubic-bezier(.6,0,.2,1) infinite; }
+      .seam  { animation: seam 7s ease-out infinite; opacity: 0; }
+      .ok    { animation: ok 7s ease-out infinite; opacity: 0; }
+      .warn  { animation: warn 7s ease-out infinite; }
+      .ptr   { animation: ptr 7s ease-in-out infinite; opacity: 0; }
+      .title { animation: rise 1.2s cubic-bezier(.2,.7,.2,1) both; }
+      .sub   { animation: rise 1.2s .25s cubic-bezier(.2,.7,.2,1) both; }
+      .tags  { animation: rise 1.2s .5s cubic-bezier(.2,.7,.2,1) both; }
+      @keyframes slide {
+        0%, 8%   { transform: translate(-70px, 46px); }
+        38%      { transform: translate(4px, 0); }
+        42%      { transform: translate(0, 0); }
+        88%      { transform: translate(0, 0); }
+        100%     { transform: translate(-70px, 46px); }
+      }
+      @keyframes seam { 0%,40% {opacity:0} 44% {opacity:1} 60% {opacity:.7} 86% {opacity:.7} 92%,100% {opacity:0} }
+      @keyframes ok   { 0%,42% {opacity:0} 48%,86% {opacity:1} 92%,100% {opacity:0} }
+      @keyframes warn { 0%,34% {opacity:1} 40%,90% {opacity:0} 96%,100% {opacity:1} }
+      @keyframes ptr {
+        0%,50% { opacity:0; transform: translate(-60px, 0); }
+        54%    { opacity:1; transform: translate(-60px, 0); }
+        74%    { opacity:1; transform: translate(70px, -10px); }
+        82%    { opacity:0; transform: translate(70px, -10px); }
+        100%   { opacity:0; transform: translate(70px, -10px); }
+      }
+      @keyframes rise { from { opacity:0; transform: translateY(14px); } to { opacity:1; transform: none; } }
+      @media (prefers-reduced-motion: reduce) {
+        .left, .seam, .ok, .warn, .ptr, .title, .sub, .tags { animation: none; }
+        .seam, .ok { opacity: .8; } .warn, .ptr { opacity: 0; }
+      }
+    </style>
+  </defs>
+
+  <rect width="1200" height="380" rx="24" fill="url(#bg)"/>
+  <rect x="560" y="28" width="612" height="324" rx="18" fill="url(#grid)" stroke="#c9d6e5" stroke-opacity=".08"/>
+
+  <!-- Wordmark -->
+  <g class="title">
+    <text x="64" y="160" font-size="76" font-weight="700" fill="#e6edf5" letter-spacing="-2">Arrange</text>
+  </g>
+  <g class="sub">
+    <text x="66" y="206" font-size="22" fill="#a8b4c2">Hyprland displays, placed the way</text>
+    <text x="66" y="236" font-size="22" fill="#a8b4c2">they sit on your desk.</text>
+  </g>
+  <g class="tags" font-size="15">
+    <rect x="66" y="270" width="92" height="32" rx="16" fill="#a8c4e4" fill-opacity=".12" stroke="#a8c4e4" stroke-opacity=".35"/>
+    <text x="112" y="291" text-anchor="middle" fill="#c9d6e5">Layouts</text>
+    <rect x="168" y="270" width="92" height="32" rx="16" fill="#a8c4e4" fill-opacity=".12" stroke="#a8c4e4" stroke-opacity=".35"/>
+    <text x="214" y="291" text-anchor="middle" fill="#c9d6e5">Profiles</text>
+    <rect x="270" y="270" width="112" height="32" rx="16" fill="#a8c4e4" fill-opacity=".12" stroke="#a8c4e4" stroke-opacity=".35"/>
+    <text x="326" y="291" text-anchor="middle" fill="#c9d6e5">Brightness</text>
+    <rect x="392" y="270" width="112" height="32" rx="16" fill="#a8c4e4" fill-opacity=".12" stroke="#a8c4e4" stroke-opacity=".35"/>
+    <text x="448" y="291" text-anchor="middle" fill="#c9d6e5">Wallpapers</text>
+  </g>
+
+  <!-- Portrait display (fixed) -->
+  <g>
+    <rect x="866" y="70" width="150" height="232" rx="14" fill="url(#screen)" stroke="#49525d" stroke-width="3"/>
+    <rect x="880" y="84" width="122" height="204" rx="7" fill="url(#accent)" opacity=".32"/>
+    <text x="941" y="186" text-anchor="middle" class="mono" font-size="14" fill="#e6edf5">HDMI-A-1</text>
+    <text x="941" y="206" text-anchor="middle" class="mono" font-size="12" fill="#a8b4c2">1080×1920</text>
+  </g>
+
+  <!-- Landscape display (slides in) -->
+  <g class="left">
+    <rect x="636" y="128" width="230" height="146" rx="14" fill="url(#screen)" stroke="#49525d" stroke-width="3"/>
+    <rect x="650" y="142" width="202" height="118" rx="7" fill="url(#accent)" opacity=".2"/>
+    <rect x="650" y="142" width="202" height="30" rx="7" fill="url(#accent)" opacity=".25"/>
+    <text x="751" y="214" text-anchor="middle" class="mono" font-size="14" fill="#e6edf5">DP-1</text>
+    <text x="751" y="234" text-anchor="middle" class="mono" font-size="12" fill="#a8b4c2">2560×1440 @ 1.6×</text>
+  </g>
+
+  <!-- Seam glow -->
+  <rect class="seam" x="863" y="134" width="6" height="134" rx="3" fill="#c9d6e5"/>
+
+  <!-- Pointer -->
+  <g class="ptr">
+    <path d="M860 190 l0 22 l6 -6 l5 11 l4 -2 l-5 -11 l8 0 z" fill="#e6edf5" stroke="#0b0e11" stroke-width="1.5"/>
+  </g>
+
+  <!-- Status -->
+  <g class="mono" font-size="13">
+    <g class="warn">
+      <circle cx="600" cy="326" r="5" fill="#e0a46b"/>
+      <text x="614" y="331" fill="#e0a46b">No two displays touch — the pointer can't cross</text>
+    </g>
+    <g class="ok">
+      <circle cx="600" cy="326" r="5" fill="#8fc49a"/>
+      <text x="614" y="331" fill="#8fc49a">Edges snapped · saved to monitors.lua</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-labelledby="t d">
+  <title id="t">Profiles</title>
+  <desc id="d">Switching between a Work and a Gaming profile rearranges the displays and changes brightness and warmth.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#151a20"/><stop offset="1" stop-color="#0b0e11"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#2c333c"/><stop offset="1" stop-color="#0e1115"/>
+    </linearGradient>
+    <style>
+      text { font-family: ui-sans-serif, -apple-system, "Segoe UI", Inter, Roboto, sans-serif; }
+      .mono { font-family: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace; }
+      .work  { animation: chipA 8s ease-in-out infinite; }
+      .game  { animation: chipB 8s ease-in-out infinite; }
+      .side  { animation: side 8s cubic-bezier(.6,0,.2,1) infinite; transform-box: fill-box; transform-origin: center; }
+      .tintA { animation: tintA 8s ease-in-out infinite; }
+      .tintB { animation: tintB 8s ease-in-out infinite; }
+      .bri   { animation: bri 8s cubic-bezier(.6,0,.2,1) infinite; }
+      .warm  { animation: warm 8s cubic-bezier(.6,0,.2,1) infinite; }
+      .lblA  { animation: chipA 8s ease-in-out infinite; }
+      .lblB  { animation: chipB 8s ease-in-out infinite; }
+      @keyframes chipA { 0%,40% {opacity:1} 50%,90% {opacity:0} 100% {opacity:1} }
+      @keyframes chipB { 0%,40% {opacity:0} 50%,90% {opacity:1} 100% {opacity:0} }
+      @keyframes side {
+        0%,40%  { transform: translate(0,0) rotate(90deg); }
+        50%,90% { transform: translate(-375px,0) rotate(0deg); }
+        100%    { transform: translate(0,0) rotate(90deg); }
+      }
+      @keyframes tintA { 0%,40% {opacity:.28} 50%,90% {opacity:0} 100% {opacity:.28} }
+      @keyframes tintB { 0%,40% {opacity:0} 50%,90% {opacity:.35} 100% {opacity:0} }
+      @keyframes bri  { 0%,40% {transform: scaleX(.45)} 50%,90% {transform: scaleX(1)} 100% {transform: scaleX(.45)} }
+      @keyframes warm { 0%,40% {transform: scaleX(.7)} 50%,90% {transform: scaleX(.05)} 100% {transform: scaleX(.7)} }
+      @media (prefers-reduced-motion: reduce) {
+        .work,.game,.side,.tintA,.tintB,.bri,.warm,.lblA,.lblB { animation: none; }
+        .game,.tintB,.lblB { opacity: 0; }
+      }
+    </style>
+  </defs>
+
+  <rect width="1200" height="300" rx="24" fill="url(#bg)"/>
+
+  <!-- Chips -->
+  <g font-size="16">
+    <rect x="48" y="36" width="104" height="36" rx="18" fill="none" stroke="#49525d"/>
+    <rect class="work" x="48" y="36" width="104" height="36" rx="18" fill="#a8c4e4" fill-opacity=".18" stroke="#a8c4e4"/>
+    <text x="100" y="59" text-anchor="middle" fill="#e6edf5">Work</text>
+    <rect x="164" y="36" width="116" height="36" rx="18" fill="none" stroke="#49525d"/>
+    <rect class="game" x="164" y="36" width="116" height="36" rx="18" fill="#a8c4e4" fill-opacity=".18" stroke="#a8c4e4"/>
+    <text x="222" y="59" text-anchor="middle" fill="#e6edf5">Gaming</text>
+  </g>
+
+  <!-- Sliders -->
+  <g class="mono" font-size="13" fill="#a8b4c2">
+    <text x="48" y="128">brightness</text>
+    <rect x="48" y="140" width="232" height="6" rx="3" fill="#2c333c"/>
+    <rect class="bri" x="48" y="140" width="232" height="6" rx="3" fill="#a8c4e4" style="transform-origin:48px 0"/>
+    <text x="48" y="190">warmth</text>
+    <rect x="48" y="202" width="232" height="6" rx="3" fill="#2c333c"/>
+    <rect class="warm" x="48" y="202" width="232" height="6" rx="3" fill="#e0a46b" style="transform-origin:48px 0"/>
+    <text class="lblA" x="48" y="252" fill="#a8b4c2">45% · 5600 K · portrait side</text>
+    <text class="lblB" x="48" y="252" fill="#a8b4c2">100% · 6500 K · wide desk</text>
+  </g>
+
+  <!-- Canvas -->
+  <rect x="330" y="24" width="842" height="252" rx="16" fill="#c9d6e5" fill-opacity=".02" stroke="#c9d6e5" stroke-opacity=".08"/>
+
+  <g transform="translate(110 0)">
+  <!-- Main display -->
+  <g>
+    <rect x="560" y="92" width="230" height="130" rx="12" fill="url(#screen)" stroke="#49525d" stroke-width="3"/>
+    <rect class="tintA" x="560" y="92" width="230" height="130" rx="12" fill="#e0a46b"/>
+    <rect class="tintB" x="560" y="92" width="230" height="130" rx="12" fill="#a8c4e4"/>
+    <text x="675" y="162" text-anchor="middle" class="mono" font-size="14" fill="#e6edf5">DP-1</text>
+  </g>
+
+  <!-- Side display: portrait on the right (Work) or landscape on the left (Gaming) -->
+  <g class="side">
+    <rect x="755" y="102" width="180" height="110" rx="12" fill="url(#screen)" stroke="#49525d" stroke-width="3"/>
+    <rect class="tintA" x="755" y="102" width="180" height="110" rx="12" fill="#e0a46b"/>
+    <rect class="tintB" x="755" y="102" width="180" height="110" rx="12" fill="#a8c4e4"/>
+    <text x="845" y="162" text-anchor="middle" class="mono" font-size="14" fill="#e6edf5">HDMI-A-1</text>
+  </g>
+  </g>
+</svg>

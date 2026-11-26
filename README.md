@@ -1,6 +1,24 @@
-# Arrange
+<p align="center">
+  <img src="docs/hero.svg" alt="Arrange — Hyprland displays, placed the way they sit on your desk" width="100%">
+</p>
 
-![Arrange with two displays and saved profiles](screenshot.png)
+<p align="center">
+  <img alt="Hyprland 0.56+" src="https://img.shields.io/badge/Hyprland-0.56%2B-58e1ff?style=flat-square&labelColor=151a20">
+  <img alt="Qt 6 Quick" src="https://img.shields.io/badge/Qt%206-Quick-41cd52?style=flat-square&labelColor=151a20">
+  <img alt="C++" src="https://img.shields.io/badge/C%2B%2B-17-a8c4e4?style=flat-square&labelColor=151a20">
+  <img alt="Omarchy" src="https://img.shields.io/badge/Omarchy-ready-e0a46b?style=flat-square&labelColor=151a20">
+  <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-c9d6e5?style=flat-square&labelColor=151a20">
+</p>
+
+<p align="center">
+  <a href="#profiles">Profiles</a> ·
+  <a href="#top-bar-widget">Top-bar widget</a> ·
+  <a href="#keys">Keys</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#what-it-changes">What it changes</a>
+</p>
+
+---
 
 Place Hyprland displays the way they sit on your desk, set their mode and scaling,
 then save the whole setup as a named profile — one for work, one for gaming, as
@@ -8,6 +26,10 @@ many as you like. Brightness and night-light warmth are part of the profile too.
 
 Arranging saves to `~/.config/hypr/monitors.lua`, so the layout survives a reboot.
 Profiles live in `~/.config/arrange/profiles.json`.
+
+<p align="center">
+  <img src="screenshot.png" alt="Arrange with two displays and saved profiles" width="88%">
+</p>
 
 Hyprland positions displays in **logical** pixels. A 4K panel at 2× scale is
 1920 pixels wide in the layout, not 3840, so a layout can look right in a config
@@ -21,6 +43,10 @@ values, so a 2560×1440 display offers 1.6× rather than a 1.5× that the
 compositor would silently turn into 1.6×; a 4K display can do 1.5×.
 
 ## Profiles
+
+<p align="center">
+  <img src="docs/profiles.svg" alt="Switching between a Work and a Gaming profile" width="100%">
+</p>
 
 A profile stores, for every display:
 
